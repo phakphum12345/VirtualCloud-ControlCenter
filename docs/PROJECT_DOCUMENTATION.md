@@ -12,7 +12,7 @@ This page is the navigation and truth-source guide for the project documentation
 |---|---|---|
 | [README](../README.md) | Repository overview, high-level workflow, setup prerequisites and safety boundary | User entry point |
 | [Control Center guide](../CONTROL_CENTER_README.md) | Desktop installation, Google authorization, features and operational steps | User operation guide |
-| [Audit report](../AUDIT_REPORT.md) | Audit history, exact commit/CI evidence, risks and acceptance decisions | Evidence and audit record |
+| [Audit report](../AUDIT_REPORT.md) | Source repository: chronological evidence log. Bootstrap targets: initialized from the neutral `docs/AUDIT_REPORT_TEMPLATE.md` and then maintained with target-specific evidence | Evidence and audit record |
 | This document | Navigation, terminology, lifecycle and status interpretation | Documentation index |
 
 When two documents disagree, prefer the newest dated, exact-commit evidence in AUDIT_REPORT.md for repository/CI status; prefer the implementation and tests at the named commit for technical behavior. Historical release notes must not be presented as current-head validation.
