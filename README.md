@@ -71,6 +71,6 @@ The default Google Cloud project and Drive folder IDs remain available as compat
 - Existing `config.json` files without these optional keys continue to use the historical defaults. The settings backup/export and restore/import flow includes the new fields.
 - Clearing a field restores its historical default. Changing an ID does not move, copy, or delete any Drive data; it only changes the folder the app addresses.
 - If the Google Cloud project changes and the currently selected OAuth client belongs to another project (or cannot be verified), the app clears the OAuth client and Drive credential paths from settings so stale credentials cannot be reused. The files themselves are preserved; import a client for the new project and authorize Drive again.
-- The GitHub Actions Drive secrets remain a separate administrator-managed configuration and are not automatically rewritten by this desktop setting.
+- The GitHub Actions Drive secrets remain a separate administrator-managed configuration and are not automatically rewritten by this desktop setting. The runner uses its own GDRIVE_USER_CREDENTIALS_JSON and folder-ID secrets; changing this desktop user's project or folders does not change the Actions identity or destination. If both environments must use the same project, an authorized repository administrator must update and validate the Actions secrets separately.
 
 OAuth client secrets and refresh tokens remain in the private app-data directory and are never included in the settings export.
