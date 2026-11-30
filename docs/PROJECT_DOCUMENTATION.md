@@ -33,7 +33,7 @@ Main repository components:
 - `bootstrap-control-plane.ps1`: safe Bootstrap planning and target-repository validation at the repository root. The documented safe path is plan-only; do not infer that it provisions infrastructure.
 - `virtual-cloud-runners.yml`: manual Windows/macOS runner dispatch template at the repository root.
 - `virtual-cloud-drive-sync.yml`: post-run synchronization and manual retry template at the repository root.
-- `build-control-center.yml`: manual Windows executable workflow template at the repository root; see the known path mismatch below.
+- `build-control-center.yml`: manual Windows executable workflow template at the repository root; Bootstrap maps it into the target repository's `.github/workflows/` directory.
 - `run-control-center.bat`: Windows source launcher at the repository root.
 - `build-control-center.ps1`: local executable build script at the repository root.
 - `tests/`: Python contract/unit tests and PowerShell static/parse audits.
@@ -213,7 +213,7 @@ Use these primary sources when maintaining setup and security instructions. Repo
 
 ### Repository-specific source-template and target-layout mapping
 
-The source repository intentionally keeps application files and workflow templates at the repository root. `bootstrap-control-plane.ps1` defines the target layout mapping: `virtual-cloud-runners.yml`, `virtual-cloud-drive-sync.yml`, and `build-control-center.yml` are copied into `.github/workflows/`; `control_center.py` is copied to `app/control_center.py`; and `bridge_worker.py`, `requirements.txt`, Bootstrap/OAuth/build scripts and the launcher are copied into `tools/virtual-cloud/`. The `tools/virtual-cloud/...` and `app/...` references inside the workflow templates are therefore target-repository paths, not missing source files or a confirmed workflow defect. The repository-quality workflow independently builds the source repository using root-level `build-control-center.ps1`. A successful source-repository CI run does not prove the generated target-repository workflows work: that requires a separate Bootstrap/target-repository acceptance run.
+The source repository intentionally keeps application files and workflow templates at the repository root. `bootstrap-control-plane.ps1` defines the target layout mapping: `virtual-cloud-runners.yml`, `virtual-cloud-drive-sync.yml`, and `build-control-center.yml` are copied into `.github/workflows/`; `control_center.py` is copied to `app/control_center.py`; `docs/PROJECT_DOCUMENTATION.md` is copied to the same path under the target repository; and `bridge_worker.py`, `requirements.txt`, Bootstrap/OAuth/build scripts and the launcher are copied into `tools/virtual-cloud/`. The `tools/virtual-cloud/...` and `app/...` references inside the workflow templates are therefore target-repository paths, not missing source files or a confirmed workflow defect. The repository-quality workflow independently builds the source repository using root-level `build-control-center.ps1`. A successful source-repository CI run does not prove the generated target-repository workflows work: that requires a separate Bootstrap/target-repository acceptance run.
 
 ## 13. Change control for documentation
 
