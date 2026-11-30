@@ -1,5 +1,7 @@
 # Virtual Cloud Control Center v3.3
 
+> See [Complete Project Documentation](docs/PROJECT_DOCUMENTATION.md) for the canonical document map, verification vocabulary, current PR status, security boundaries and release acceptance checklist.
+
 Windows desktop control application for `DRIVE_VIRTUAL_CLOUD` + GitHub Actions.
 
 ## Google Cloud + Drive setup is now guided in the app
@@ -108,3 +110,15 @@ The Drive Sync bridge fails closed when downloaded content exceeds its resource 
 ## Bound Google Cloud project
 
 This build is pinned to Google Cloud project `shift-calendar-engine` for Drive API enablement and OAuth Client creation. OAuth JSON from a different project is rejected to prevent accidental cross-project credentials.
+
+
+## Official technical references
+
+- Google Drive API setup and Python client: https://developers.google.com/workspace/drive/api/quickstart/python
+- Google Drive API authorization scopes: https://developers.google.com/workspace/drive/api/guides/api-specific-auth
+- OAuth for installed applications: https://github.com/googleapis/google-api-python-client/blob/main/docs/oauth-installed.md
+- GitHub Actions secure use and least privilege: https://docs.github.com/en/actions/reference/security/secure-use
+- Python Tkinter platform and GUI smoke test: https://docs.python.org/3/library/tkinter.html
+- PyInstaller packaging and platform-specific builds: https://www.pyinstaller.org/en/stable/usage.html
+
+Use these official references as background only. Always follow the repository's current implementation and tests where they differ from generic quickstart examples. Google's Drive Python quickstart explicitly uses simplified authentication for testing; production authorization must be evaluated against the app's real scopes and deployment model.

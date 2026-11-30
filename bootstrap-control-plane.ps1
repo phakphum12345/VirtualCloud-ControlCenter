@@ -178,7 +178,8 @@ $copies = [ordered]@{
     'control_center.py' = 'app/control_center.py'
     'README.md' = 'README.md'
     'CONTROL_CENTER_README.md' = 'CONTROL_CENTER_README.md'
-    'AUDIT_REPORT.md' = 'AUDIT_REPORT.md'
+    'docs/PROJECT_DOCUMENTATION.md' = 'docs/PROJECT_DOCUMENTATION.md'
+    'docs/AUDIT_REPORT_TEMPLATE.md' = 'AUDIT_REPORT.md'
 }
 $ignoreRules = @('*.json', '*credentials*.json', '*service-account*.json', '.env', '.env.*', '__pycache__/', '*.pyc', 'dist/', 'build/', '*.spec')
 

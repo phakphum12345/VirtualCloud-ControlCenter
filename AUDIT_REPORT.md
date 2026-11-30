@@ -230,3 +230,51 @@ For exact default-branch HEAD `0a3915bbe51fe703c504c2c75734cb464862b7f2`:
 ### Acceptance decision
 
 **Release readiness: NOT ACCEPTED for production live integration.** The default-branch HEAD and its Repository Quality run are verified as described above. Source-level features and historical PR tests are not equivalent to a live Google OAuth/Drive/runner E2E. No live external integration, production provisioning, secret write, or Bootstrap `-Apply` was executed for this audit.
+
+
+## Documentation reconciliation — 2026-11-30
+
+A canonical project guide was added at [docs/PROJECT_DOCUMENTATION.md](docs/PROJECT_DOCUMENTATION.md). README.md and CONTROL_CENTER_README.md now link to it. The guide defines the document hierarchy, architecture, installation prerequisites, OAuth/Drive setup, GitHub Secret boundaries, artifact limits, dispatch/sync/recovery procedures, security rules, verification vocabulary and release acceptance checklist.
+
+### Current PR reconciliation
+
+- PR #17 remains open and unmerged. Its description records exact-head Repository Quality run #81 and Bootstrap Safety Audit run #69 as successful, and Code Review as complete with no findings. A completed exact-head Security Review receipt was not visible; it remains a merge gate.
+- PR #18 remains open and unmerged, stacked on PR #17. The PR metadata head is `6412b02e490d85aca4c81b42639b32da1c004c35`, while its description still cites `2842e367faa9c47e3b61a522446bd26ae86a921b`. Its description states that no PR #18 CI result is claimed. Reconcile the branch/description and retarget/retest after PR #17 is resolved.
+- Do not treat proposed PR #17 per-user configuration or PR #18 bridge hardening as merged default-branch behavior.
+- Default branch remains `feature/virtual-cloud-control-center` at `a4161d02f38a4b9422ae894fdc7c983608e75ede` in this snapshot. Branch protection is reported disabled.
+- Live Google OAuth/Drive, Windows/macOS runner E2E, interactive GUI startup, Bootstrap apply and production acceptance remain unverified.
+
+This entry is a documentation-state snapshot, not a new runtime test result. The exact current branch and commit must be rechecked before merging this documentation PR or making a release decision.
+
+
+## Documentation source and target-workflow layout reconciliation — 2026-11-30
+
+Official reference material has been added to `docs/PROJECT_DOCUMENTATION.md` and `CONTROL_CENTER_README.md` (Google Drive API Python quickstart and scope guidance, installed-app OAuth guidance, GitHub Actions secure-use guidance, Python Tkinter documentation, and PyInstaller usage documentation). External quickstarts are explanatory references only; repository source and tests remain authoritative for actual product behavior.
+
+### Verified source-to-target mapping
+
+The source repository intentionally stores the application files and workflow templates at its root. Inspection of `bootstrap-control-plane.ps1` confirms that its `$copies` mapping prepares the target repository layout:
+
+| Source repository path | Target repository path |
+|---|---|
+| `virtual-cloud-runners.yml` | `.github/workflows/virtual-cloud-runners.yml` |
+| `virtual-cloud-drive-sync.yml` | `.github/workflows/virtual-cloud-drive-sync.yml` |
+| `build-control-center.yml` | `.github/workflows/build-control-center.yml` |
+| `control_center.py` | `app/control_center.py` |
+| `bridge_worker.py` | `tools/virtual-cloud/bridge_worker.py` |
+| `requirements.txt` | `tools/virtual-cloud/requirements.txt` |
+| `build-control-center.ps1` | `tools/virtual-cloud/build-control-center.ps1` |
+| `run-control-center.bat` | `tools/virtual-cloud/run-control-center.bat` |
+| `authorize-gdrive-user.ps1` | `tools/virtual-cloud/authorize-gdrive-user.ps1` |
+| `bootstrap-control-plane.ps1` | `tools/virtual-cloud/bootstrap-control-plane.ps1` |
+
+**Correction to the preceding audit interpretation:** the references to `tools/virtual-cloud/...` and `app/control_center.py` inside `build-control-center.yml` (and the bridge path in `virtual-cloud-drive-sync.yml`) are target-repository paths created by Bootstrap. They are not evidence of a stale path or a defect in the workflow template. The templates are not expected to run directly from this source repository before Bootstrap has prepared the target layout.
+
+The repository-quality workflow separately builds this source repository through the root-level `build-control-center.ps1`. Its successful CI run validates that source-build path only; it does not prove that Bootstrap successfully prepared a target repository or that the generated target workflows have completed a live run.
+
+### Remaining verification
+
+- Keep target-repository workflow execution as an explicit operational acceptance item.
+- Do not perform Bootstrap apply or remote repository mutation without owner approval and a disposable target.
+- PR #18's folder-ID validation and pagination-bound changes remain pending until its exact head is reconciled, tested and merged.
+- Continue to distinguish source-template static validation, source-repository CI, target-repository workflow execution and live Google Drive integration as separate evidence classes.

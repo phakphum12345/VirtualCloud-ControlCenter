@@ -1,5 +1,7 @@
 # DRIVE_VIRTUAL_CLOUD Control Plane v3.3
 
+> Documentation index: [Complete Project Documentation](docs/PROJECT_DOCUMENTATION.md). This guide distinguishes implemented features, exact-commit CI evidence, pending PRs, and live integration acceptance.
+
 This package connects a Google Drive-backed Virtual Cloud to GitHub-hosted Windows/macOS runners.
 
 ## Flow
