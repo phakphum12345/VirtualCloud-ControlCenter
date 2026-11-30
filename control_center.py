@@ -25,7 +25,7 @@ import threading
 import tempfile
 import time
 import webbrowser
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from html import escape as html_escape
 from pathlib import Path, PurePosixPath, PureWindowsPath
@@ -164,6 +164,91 @@ DEFAULT_OAUTH_TOKEN_PATH = APP_DATA / "gdrive-user-credentials.json"
 WEB_OAUTH_DEFAULT_REDIRECT = "http://localhost:8765/oauth2callback"
 DEFAULT_GOOGLE_CLOUD_PROJECT = "shift-calendar-engine"
 GOOGLE_OAUTH_CLIENTS_URL = f"https://console.cloud.google.com/apis/credentials?project={DEFAULT_GOOGLE_CLOUD_PROJECT}"
+
+DEFAULT_DRIVE_FOLDER_IDS = {
+    "root": DRIVE_ROOT_ID,
+    "artifacts": DRIVE_ARTIFACTS_ID,
+    "logs": DRIVE_LOGS_ID,
+    "metadata": DRIVE_RUNS_ID,
+    "checksums": DRIVE_CHECKSUMS_ID,
+    "receipts": DRIVE_RECEIPTS_ID,
+    "sync_pending": DRIVE_SYNC_PENDING_ID,
+    "sync_completed": DRIVE_SYNC_COMPLETED_ID,
+    "sync_failed": DRIVE_SYNC_FAILED_ID,
+}
+
+
+def is_valid_google_cloud_project_id(value: object) -> bool:
+    """Accept Google's 6-30 character project ID syntax."""
+    return isinstance(value, str) and re.fullmatch(r"[a-z][a-z0-9-]{4,28}[a-z0-9]", value) is not None
+
+
+def is_valid_drive_folder_id(value: object) -> bool:
+    """Validate a Drive file/folder identifier without making a network request."""
+    return isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9_-]{10,200}", value) is not None
+
+
+def validated_drive_folder_overrides(values: object) -> dict[str, str]:
+    """Validate every supplied known Drive folder ID before applying configuration."""
+    if not isinstance(values, dict):
+        raise ValueError("Drive folder IDs must be a JSON object.")
+    overrides: dict[str, str] = {}
+    for key, raw_value in values.items():
+        if key not in DEFAULT_DRIVE_FOLDER_IDS:
+            continue
+        if not isinstance(raw_value, str):
+            raise ValueError(f"Invalid Google Drive folder ID for {key}.")
+        value = raw_value.strip()
+        if not value:
+            continue
+        if not is_valid_drive_folder_id(value):
+            raise ValueError(f"Invalid Google Drive folder ID for {key}.")
+        if value != DEFAULT_DRIVE_FOLDER_IDS[key]:
+            overrides[key] = value
+    return overrides
+
+
+def read_oauth_client_identity(client_path: str | Path) -> tuple[str, str, str]:
+    """Read non-display OAuth client identity fields without exposing their values in logs."""
+    raw = str(client_path).strip()
+    if not raw:
+        return ("", "", "")
+    try:
+        data = json.loads(Path(raw).read_text(encoding="utf-8"))
+        section = data.get("web") or data.get("installed") or {}
+        project_id = str(section.get("project_id") or data.get("project_id") or "").strip()
+        client_id = str(section.get("client_id") or "").strip()
+        client_secret = str(section.get("client_secret") or "").strip()
+        return (project_id, client_id, client_secret)
+    except (OSError, UnicodeError, json.JSONDecodeError, AttributeError, TypeError):
+        return ("", "", "")
+
+
+def read_oauth_project_id(client_path: str | Path) -> str:
+    """Read the project_id from an OAuth client file without exposing its contents."""
+    return read_oauth_client_identity(client_path)[0]
+
+
+def oauth_credential_matches_client(
+    client_path: str | Path,
+    credential_path: str | Path,
+    expected_project: str,
+) -> bool:
+    """Require a refresh-token file to belong to the selected OAuth client and project."""
+    project_id, client_id, client_secret = read_oauth_client_identity(client_path)
+    raw = str(credential_path).strip()
+    if not (expected_project and project_id == expected_project and client_id and client_secret and raw):
+        return False
+    try:
+        credentials = json.loads(Path(raw).read_text(encoding="utf-8"))
+        return (
+            isinstance(credentials, dict)
+            and credentials.get("client_id") == client_id
+            and credentials.get("client_secret") == client_secret
+            and bool(credentials.get("refresh_token"))
+        )
+    except (OSError, UnicodeError, json.JSONDecodeError, AttributeError, TypeError):
+        return False
 GOOGLE_DRIVE_API_URL = "https://console.cloud.google.com/apis/library/drive.googleapis.com"
 GOOGLE_DRIVE_API_SERVICE = "drive.googleapis.com"
 
@@ -203,8 +288,26 @@ def is_valid_github_run_id(value: object) -> bool:
     return not isinstance(value, bool) and re.fullmatch(r"[0-9]+", str(value).strip()) is not None
 
 
+def deduplicate_drive_candidates(candidates: list[tuple[str, dict]]) -> list[tuple[str, dict]]:
+    """Keep one cleanup candidate per Drive file ID across overlapping folders."""
+    unique: list[tuple[str, dict]] = []
+    seen_ids: set[str] = set()
+    for label, item in candidates:
+        if not isinstance(item, dict):
+            raise ValueError("Drive cleanup candidate must be a file object.")
+        file_id = item.get("id")
+        if not isinstance(file_id, str) or not file_id:
+            raise ValueError("Drive cleanup candidate is missing a file ID.")
+        if file_id in seen_ids:
+            continue
+        seen_ids.add(file_id)
+        unique.append((label, item))
+    return unique
+
+
 def delete_drive_candidates(drive, candidates: list[tuple[str, dict]]) -> tuple[int, int, str | None]:
-    """Delete old Drive files and return accurate success/failure counts."""
+    """Delete each old Drive file ID once and return accurate success/failure counts."""
+    candidates = deduplicate_drive_candidates(candidates)
     removed = 0
     failed = 0
     first_error = None
@@ -231,6 +334,8 @@ class AppConfig:
     retention_days: int = 14
     download_dir: str = default_download_dir()
     selected_repo: str = ""
+    google_cloud_project_id: str = ""
+    drive_folder_ids: dict[str, str] = field(default_factory=dict)
 
     @classmethod
     def from_mapping(cls, data: object, base: "AppConfig | None" = None) -> "AppConfig":
@@ -238,6 +343,21 @@ class AppConfig:
             raise ValueError("Settings file must contain a JSON object.")
         config = base or cls()
         string_fields = ("credential_path", "oauth_client_path", "package_dir", "download_dir", "selected_repo")
+        project_id = data.get("google_cloud_project_id")
+        if isinstance(project_id, str):
+            project_id = project_id.strip()
+            config.google_cloud_project_id = project_id if not project_id or is_valid_google_cloud_project_id(project_id) else ""
+        folder_ids = data.get("drive_folder_ids")
+        if isinstance(folder_ids, dict):
+            merged_ids = dict(config.drive_folder_ids)
+            for key, value in folder_ids.items():
+                if key not in DEFAULT_DRIVE_FOLDER_IDS:
+                    continue
+                if isinstance(value, str) and not value.strip():
+                    merged_ids.pop(key, None)
+                elif isinstance(value, str) and is_valid_drive_folder_id(value.strip()):
+                    merged_ids[key] = value.strip()
+            config.drive_folder_ids = merged_ids
         for key in string_fields:
             value = data.get(key)
             if isinstance(value, str):
@@ -516,11 +636,11 @@ class ControlCenter(tk.Tk):
         ttk.Button(runtime, text="Open GitHub Actions", command=self.open_actions).grid(row=6, column=0, columnspan=2, sticky="ew", pady=(8, 3))
 
         drive = self._card(self.dashboard, "Virtual Cloud", 0, 2)
-        for text, url in [
-            ("Open DRIVE_VIRTUAL_CLOUD", DRIVE_ROOT_URL), ("Open Artifacts", DRIVE_ARTIFACTS_URL),
-            ("Open Logs", DRIVE_LOGS_URL), ("Open Run Metadata", DRIVE_RUNS_URL), ("Open Sync Receipts", DRIVE_RECEIPTS_URL),
+        for text, folder_key in [
+            ("Open DRIVE_VIRTUAL_CLOUD", "root"), ("Open Artifacts", "artifacts"),
+            ("Open Logs", "logs"), ("Open Run Metadata", "metadata"), ("Open Sync Receipts", "receipts"),
         ]:
-            ttk.Button(drive, text=text, command=lambda u=url: webbrowser.open(u)).pack(fill="x", pady=3)
+            ttk.Button(drive, text=text, command=lambda key=folder_key: self.open_drive_folder(key)).pack(fill="x", pady=3)
 
         metrics = self._card(self.dashboard, "Overview", 1, 0, 3)
         self.metric_vars = {k: tk.StringVar(value="0") for k in ["Queued", "Running", "Failed", "Synced"]}
@@ -628,7 +748,7 @@ class ControlCenter(tk.Tk):
         for text, cmd in [
             ("Load Artifacts", self.refresh_artifacts), ("Download Selected", self.download_selected_artifact),
             ("Verify Download", self.verify_selected_download), ("Retry Drive Sync", self.retry_drive_sync_from_artifact),
-            ("Open Drive Artifacts", lambda: webbrowser.open(DRIVE_ARTIFACTS_URL)),
+            ("Open Drive Artifacts", lambda: self.open_drive_folder("artifacts")),
         ]:
             ttk.Button(bar, text=text, command=cmd).pack(side="left", padx=(0, 6))
         self.artifact_status_var = tk.StringVar(value="")
@@ -686,9 +806,9 @@ class ControlCenter(tk.Tk):
         bar = ttk.Frame(self.sync_tab); bar.pack(fill="x", pady=(0, 8))
         ttk.Button(bar, text="Refresh from Drive", command=self.refresh_sync_history).pack(side="left")
         ttk.Button(bar, text="Retry Selected Source Run", command=self.retry_sync_from_history).pack(side="left", padx=6)
-        ttk.Button(bar, text="Open Receipts", command=lambda: webbrowser.open(DRIVE_RECEIPTS_URL)).pack(side="left", padx=6)
-        ttk.Button(bar, text="Open Completed", command=lambda: webbrowser.open(DRIVE_SYNC_COMPLETED_URL)).pack(side="left", padx=6)
-        ttk.Button(bar, text="Open Failed", command=lambda: webbrowser.open(DRIVE_SYNC_FAILED_URL)).pack(side="left", padx=6)
+        ttk.Button(bar, text="Open Receipts", command=lambda: self.open_drive_folder("receipts")).pack(side="left", padx=6)
+        ttk.Button(bar, text="Open Completed", command=lambda: self.open_drive_folder("sync_completed")).pack(side="left", padx=6)
+        ttk.Button(bar, text="Open Failed", command=lambda: self.open_drive_folder("sync_failed")).pack(side="left", padx=6)
         self.sync_info_var = tk.StringVar(value="")
         ttk.Label(bar, textvariable=self.sync_info_var).pack(side="right")
         self.sync_tree = ttk.Treeview(self.sync_tab, columns=("run", "status", "repo", "artifacts", "verified", "time"), show="headings")
@@ -774,7 +894,8 @@ class ControlCenter(tk.Tk):
         ttk.Label(security, textvariable=self.security_info_var, wraplength=1050, justify="left").pack(anchor="w")
         sec_buttons = ttk.Frame(security)
         sec_buttons.pack(fill="x", pady=(8, 0))
-        ttk.Button(sec_buttons, text="Configure Private Multi-Repo Access", command=self.configure_multi_repo_token).pack(side="left")
+        ttk.Button(sec_buttons, text="Configure Google Project / Drive Folders", command=self.edit_integration_config).pack(side="left")
+        ttk.Button(sec_buttons, text="Configure Private Multi-Repo Access", command=self.configure_multi_repo_token).pack(side="left", padx=6)
         ttk.Label(sec_buttons, text="Uses the current gh login token and stores it only as the control repo secret MULTI_REPO_TOKEN.").pack(side="left", padx=10)
 
         cleanup = ttk.LabelFrame(self.settings_tab, text="Drive Retention Cleanup (manual only)", padding=14)
@@ -784,6 +905,48 @@ class ControlCenter(tk.Tk):
         ttk.Button(cleanup, text="Delete Old Drive Files…", command=lambda: self.cleanup_drive(True)).pack(side="left", padx=8, pady=(8, 0))
 
     # ---------- common helpers ----------
+    def google_cloud_project_id(self) -> str:
+        return self.config_data.google_cloud_project_id or DEFAULT_GOOGLE_CLOUD_PROJECT
+
+    def drive_folder_id(self, key: str) -> str:
+        if key not in DEFAULT_DRIVE_FOLDER_IDS:
+            raise KeyError(f"Unknown Drive folder key: {key}")
+        return self.config_data.drive_folder_ids.get(key) or DEFAULT_DRIVE_FOLDER_IDS[key]
+
+    def drive_folder_url(self, key: str) -> str:
+        return drive_url(self.drive_folder_id(key))
+
+    def open_drive_folder(self, key: str):
+        webbrowser.open(self.drive_folder_url(key))
+
+    def _clear_oauth_state_for_project_change(self, previous_project: str, target_project: str) -> bool:
+        """Keep only credentials cryptographically/configurationally bound to the target OAuth client."""
+        if previous_project == target_project:
+            return False
+        client_path = self.oauth_client_var.get().strip() if hasattr(self, "oauth_client_var") else self.config_data.oauth_client_path
+        credential_path = self.cred_var.get().strip() if hasattr(self, "cred_var") else self.config_data.credential_path
+        if not client_path and not credential_path:
+            return False
+
+        project_id, client_id, client_secret = read_oauth_client_identity(client_path)
+        client_matches = bool(
+            target_project and project_id == target_project and client_id and client_secret
+        )
+        clear_client = bool(client_path) and not client_matches
+        clear_credentials = bool(credential_path) and (
+            clear_client
+            or not oauth_credential_matches_client(client_path, credential_path, target_project)
+        )
+        if clear_client:
+            if hasattr(self, "oauth_client_var"):
+                self.oauth_client_var.set("")
+            self.config_data.oauth_client_path = ""
+        if clear_credentials:
+            if hasattr(self, "cred_var"):
+                self.cred_var.set("")
+            self.config_data.credential_path = ""
+        return clear_client or clear_credentials
+
     def package_dir(self) -> Path:
         raw = self.package_var.get().strip() if hasattr(self, "package_var") else self.config_data.package_dir
         p = Path(raw) if raw else self.base_dir
@@ -909,6 +1072,76 @@ class ControlCenter(tk.Tk):
         self.refresh_health()
         self.status_var.set("Settings saved")
 
+    def edit_integration_config(self):
+        """Edit non-secret Google project and Drive folder identifiers for this user."""
+        window = tk.Toplevel(self)
+        window.title("Google Cloud / Drive Configuration")
+        window.transient(self)
+        window.grab_set()
+        window.geometry("760x600")
+        frame = ttk.Frame(window, padding=16)
+        frame.pack(fill="both", expand=True)
+        frame.columnconfigure(1, weight=1)
+        ttk.Label(
+            frame,
+            text="These are non-secret identifiers. Existing installations keep their current defaults unless you change them.",
+            wraplength=700,
+        ).grid(row=0, column=0, columnspan=2, sticky="w", pady=(0, 12))
+        project_var = tk.StringVar(value=self.google_cloud_project_id())
+        ttk.Label(frame, text="Google Cloud Project ID").grid(row=1, column=0, sticky="w", pady=4)
+        ttk.Entry(frame, textvariable=project_var).grid(row=1, column=1, sticky="ew", padx=(8, 0), pady=4)
+        folder_vars = {}
+        labels = [
+            ("root", "Virtual Cloud root"),
+            ("artifacts", "Artifacts"),
+            ("logs", "Logs"),
+            ("metadata", "Run metadata"),
+            ("checksums", "Checksums"),
+            ("receipts", "Sync receipts"),
+            ("sync_pending", "Sync pending"),
+            ("sync_completed", "Sync completed"),
+            ("sync_failed", "Sync failed"),
+        ]
+        for row, (key, label) in enumerate(labels, start=2):
+            var = tk.StringVar(value=self.drive_folder_id(key))
+            folder_vars[key] = var
+            ttk.Label(frame, text=label).grid(row=row, column=0, sticky="w", pady=4)
+            ttk.Entry(frame, textvariable=var).grid(row=row, column=1, sticky="ew", padx=(8, 0), pady=4)
+
+        def save():
+            project_id = project_var.get().strip()
+            if project_id and not is_valid_google_cloud_project_id(project_id):
+                messagebox.showerror(APP_NAME, "Google Cloud Project ID must be 6-30 lowercase letters, digits, or hyphens; it must start with a letter and end with a letter or digit.", parent=window)
+                return
+            try:
+                overrides = validated_drive_folder_overrides({key: var.get() for key, var in folder_vars.items()})
+            except ValueError as exc:
+                messagebox.showerror(APP_NAME, str(exc), parent=window)
+                return
+            previous_project = self.google_cloud_project_id()
+            target_project = project_id or DEFAULT_GOOGLE_CLOUD_PROJECT
+            reauthorization_required = self._clear_oauth_state_for_project_change(previous_project, target_project)
+            self.config_data.google_cloud_project_id = project_id
+            self.config_data.drive_folder_ids = overrides
+            self.config_data.save()
+            self.audit("save-drive-project-config", project_id or DEFAULT_GOOGLE_CLOUD_PROJECT, "success", f"folder_overrides={len(overrides)}")
+            self.status_var.set("Google Cloud / Drive configuration saved")
+            window.destroy()
+            if reauthorization_required:
+                messagebox.showwarning(
+                    APP_NAME,
+                    "Google Cloud project changed. The previous OAuth client and Drive credential paths were cleared from settings (files were preserved). Import an OAuth client for the new project and authorize Drive again.",
+                )
+            else:
+                messagebox.showinfo(APP_NAME, "Configuration saved. Existing Drive data was not moved, copied, or deleted.")
+
+        actions = ttk.Frame(frame)
+        actions.grid(row=11, column=0, columnspan=2, sticky="e", pady=(16, 0))
+        ttk.Button(actions, text="Cancel", command=window.destroy).pack(side="right", padx=(6, 0))
+        ttk.Button(actions, text="Save Configuration", command=save).pack(side="right")
+        window.bind("<Return>", lambda _event: save())
+        window.bind("<Escape>", lambda _event: window.destroy())
+
     def browse_credential(self):
         path = filedialog.askopenfilename(title="Select gdrive-user-credentials.json", filetypes=[("JSON", "*.json"), ("All files", "*.*")])
         if path: self.cred_var.set(path)
@@ -927,18 +1160,11 @@ class ControlCenter(tk.Tk):
     def _oauth_project_id(self) -> str:
         """Return the Google Cloud project_id embedded in the imported OAuth JSON."""
         raw = self.oauth_client_var.get().strip() if hasattr(self, "oauth_client_var") else self.config_data.oauth_client_path
-        if not raw or not Path(raw).exists():
-            return ""
-        try:
-            data = json.loads(Path(raw).read_text(encoding="utf-8"))
-            section = data.get("web") or data.get("installed") or {}
-            return str(section.get("project_id") or data.get("project_id") or "").strip()
-        except Exception:
-            return ""
+        return read_oauth_project_id(raw)
 
     def open_drive_api_enable(self):
         """Open the official Drive API library page for the OAuth project's project_id when known."""
-        project_id = self._oauth_project_id() or DEFAULT_GOOGLE_CLOUD_PROJECT
+        project_id = self.google_cloud_project_id() or self._oauth_project_id() or DEFAULT_GOOGLE_CLOUD_PROJECT
         url = GOOGLE_DRIVE_API_URL
         from urllib.parse import quote
         url += "?project=" + quote(project_id, safe="")
@@ -968,12 +1194,15 @@ class ControlCenter(tk.Tk):
         return ("Error", detail)
 
     def open_google_oauth_setup(self):
-        webbrowser.open(GOOGLE_OAUTH_CLIENTS_URL)
-        self.audit("open-google-oauth-setup", GOOGLE_OAUTH_CLIENTS_URL, "success")
+        url = f"https://console.cloud.google.com/apis/credentials?project={self.google_cloud_project_id()}"
+        webbrowser.open(url)
+        self.audit("open-google-oauth-setup", self.google_cloud_project_id(), "success")
 
     def open_google_drive_api_setup(self):
-        webbrowser.open(GOOGLE_DRIVE_API_URL)
-        self.audit("open-google-drive-api", GOOGLE_DRIVE_API_URL, "success")
+        from urllib.parse import quote
+        url = GOOGLE_DRIVE_API_URL + "?project=" + quote(self.google_cloud_project_id(), safe="")
+        webbrowser.open(url)
+        self.audit("open-google-drive-api", self.google_cloud_project_id(), "success")
 
     def browse_package(self):
         path = filedialog.askdirectory(title="Select Virtual Cloud package folder")
@@ -998,12 +1227,58 @@ class ControlCenter(tk.Tk):
             data = json.loads(Path(path).read_text(encoding="utf-8"))
             if not isinstance(data, dict):
                 raise ValueError("Settings file must contain a JSON object.")
+            if "google_cloud_project_id" in data:
+                imported_project = data["google_cloud_project_id"]
+                if not isinstance(imported_project, str):
+                    raise ValueError("Google Cloud Project ID must be a string.")
+                imported_project = imported_project.strip()
+                if imported_project and not is_valid_google_cloud_project_id(imported_project):
+                    raise ValueError("Invalid Google Cloud Project ID.")
+            else:
+                imported_project = self.google_cloud_project_id()
+            if "drive_folder_ids" in data:
+                validated_drive_folder_overrides(data["drive_folder_ids"])
             current = asdict(self.config_data)
             current.update({k: v for k, v in data.items() if k in current})
-            self.config_data = AppConfig.from_mapping(current)
+            imported_config = AppConfig.from_mapping(current)
+            previous_project = self.google_cloud_project_id()
+            target_project = imported_project or DEFAULT_GOOGLE_CLOUD_PROJECT
+            project_changed = previous_project != target_project
+            reauthorization_required = self._clear_oauth_state_for_project_change(previous_project, target_project)
+            imported_client_path = imported_config.oauth_client_path
+            imported_credential_path = imported_config.credential_path
+            imported_project, imported_client_id, imported_client_secret = read_oauth_client_identity(imported_client_path)
+            imported_client_matches = bool(
+                imported_project == target_project and imported_client_id and imported_client_secret
+            )
+            if not imported_client_matches:
+                imported_config.oauth_client_path = ""
+                imported_config.credential_path = ""
+                reauthorization_required = reauthorization_required or bool(imported_client_path or imported_credential_path)
+            elif project_changed:
+                # A project switch always requires fresh user authorization, even if the imported client matches.
+                imported_config.credential_path = ""
+                reauthorization_required = reauthorization_required or bool(imported_credential_path)
+            elif imported_credential_path and not oauth_credential_matches_client(
+                imported_client_path, imported_credential_path, target_project
+            ):
+                # Never install a refresh token unless its client ID and secret match the selected OAuth client.
+                imported_config.credential_path = ""
+                reauthorization_required = True
+            if hasattr(self, "oauth_client_var"):
+                self.oauth_client_var.set(imported_config.oauth_client_path)
+            if hasattr(self, "cred_var"):
+                self.cred_var.set(imported_config.credential_path)
+            self.config_data = imported_config
             self.config_data.save()
             self.audit("import-settings", path, "success")
-            messagebox.showinfo(APP_NAME, "Settings imported. Reopen the Control Center to apply every UI field.")
+            if reauthorization_required:
+                messagebox.showwarning(
+                    APP_NAME,
+                    "Imported Google Cloud project changed. Previous OAuth client and Drive credential paths were cleared from settings (files were preserved). Import a matching OAuth client and authorize Drive again.",
+                )
+            else:
+                messagebox.showinfo(APP_NAME, "Settings imported. Reopen the Control Center to apply every UI field.")
         except Exception as exc:
             messagebox.showerror(APP_NAME, f"Could not import settings: {exc}")
 
@@ -1026,12 +1301,12 @@ class ControlCenter(tk.Tk):
         raw = self.oauth_client_var.get().strip() if hasattr(self, "oauth_client_var") else self.config_data.oauth_client_path
         if not raw or not Path(raw).exists():
             return False
-        try:
-            data = json.loads(Path(raw).read_text(encoding="utf-8"))
-            section = data.get("web") or data.get("installed")
-            return bool(section and section.get("client_id") and section.get("client_secret"))
-        except Exception:
-            return False
+        project_id, client_id, client_secret = read_oauth_client_identity(raw)
+        return bool(
+            project_id == self.google_cloud_project_id()
+            and client_id
+            and client_secret
+        )
 
     def _import_oauth_client_json(self, source: str | Path) -> Path:
         src = Path(source)
@@ -1040,10 +1315,13 @@ class ControlCenter(tk.Tk):
         if not section or not section.get("client_id") or not section.get("client_secret"):
             raise ValueError("This is not a Google OAuth client JSON (web or desktop).")
         json_project = str(section.get("project_id") or data.get("project_id") or "").strip()
-        if json_project and json_project != DEFAULT_GOOGLE_CLOUD_PROJECT:
+        expected_project = self.google_cloud_project_id()
+        if not json_project:
+            raise ValueError("OAuth Client JSON does not include a project_id; import a client downloaded from the configured Google Cloud project.")
+        if json_project != expected_project:
             raise ValueError(
                 f"OAuth Client belongs to project '{json_project}', but this Control Center is configured for "
-                f"'{DEFAULT_GOOGLE_CLOUD_PROJECT}'. Create/download the OAuth Client from the configured project."
+                f"'{expected_project}'. Update the Google Cloud project setting before importing this client."
             )
         if "web" in data:
             redirects = section.get("redirect_uris") or []
@@ -1062,19 +1340,19 @@ class ControlCenter(tk.Tk):
         return OAUTH_CLIENT_PATH
 
     def _drive_oauth_ready(self) -> bool:
-        raw = self.cred_var.get().strip() if hasattr(self, "cred_var") else self.config_data.credential_path
-        if not raw or not Path(raw).exists(): return False
-        try:
-            data = json.loads(Path(raw).read_text(encoding="utf-8"))
-            return bool(data.get("refresh_token") and data.get("client_id") and data.get("client_secret"))
-        except Exception:
-            return False
+        client_path = self.oauth_client_var.get().strip() if hasattr(self, "oauth_client_var") else self.config_data.oauth_client_path
+        credential_path = self.cred_var.get().strip() if hasattr(self, "cred_var") else self.config_data.credential_path
+        return oauth_credential_matches_client(client_path, credential_path, self.google_cloud_project_id())
 
     def _drive_service(self):
         from google.oauth2.credentials import Credentials
         from googleapiclient.discovery import build
-        raw = self.cred_var.get().strip()
-        if not raw: raise RuntimeError("Drive OAuth credential path is not configured.")
+        client_path = self.oauth_client_var.get().strip() if hasattr(self, "oauth_client_var") else self.config_data.oauth_client_path
+        raw = self.cred_var.get().strip() if hasattr(self, "cred_var") else self.config_data.credential_path
+        if not raw:
+            raise RuntimeError("Drive OAuth credential path is not configured.")
+        if not oauth_credential_matches_client(client_path, raw, self.google_cloud_project_id()):
+            raise RuntimeError("Drive OAuth credentials do not match the selected Google Cloud project and OAuth client. Reauthorize Drive.")
         info = json.loads(Path(raw).read_text(encoding="utf-8"))
         creds = Credentials.from_authorized_user_info(info, scopes=["https://www.googleapis.com/auth/drive"])
         return build("drive", "v3", credentials=creds, cache_discovery=False)
@@ -1117,7 +1395,7 @@ class ControlCenter(tk.Tk):
 
     def _load_receipts_map(self, limit: int = 100) -> dict[str, dict]:
         result: dict[str, dict] = {}
-        for f in self._drive_list(DRIVE_RECEIPTS_ID, limit):
+        for f in self._drive_list(self.drive_folder_id("receipts"), limit):
             if not f.get("name", "").startswith("receipt-run-"): continue
             try:
                 data = self._drive_read_json(f["id"])
@@ -1355,6 +1633,18 @@ class ControlCenter(tk.Tk):
                     f"For a Web application client, add an Authorized redirect URI such as:\n{WEB_OAUTH_DEFAULT_REDIRECT}",
                 )
                 return
+
+        project_id, client_id, client_secret = read_oauth_client_identity(client)
+        if not (
+            project_id == self.google_cloud_project_id()
+            and client_id
+            and client_secret
+        ):
+            messagebox.showerror(
+                APP_NAME,
+                "The selected OAuth client must include client_id and client_secret and belong to the configured Google Cloud project. Import a matching client before authorizing Drive.",
+            )
+            return
 
         output = self.cred_var.get().strip() or str(DEFAULT_OAUTH_TOKEN_PATH)
         try:
@@ -1869,9 +2159,10 @@ class ControlCenter(tk.Tk):
         days = max(1, int(self.retention_var.get()))
         cutoff = datetime.now(timezone.utc).timestamp() - days * 86400
         folders = {
-            "artifacts": DRIVE_ARTIFACTS_ID, "logs": DRIVE_LOGS_ID, "metadata": DRIVE_RUNS_ID,
-            "checksums": DRIVE_CHECKSUMS_ID, "receipts": DRIVE_RECEIPTS_ID,
-            "sync-completed": DRIVE_SYNC_COMPLETED_ID, "sync-failed": DRIVE_SYNC_FAILED_ID,
+            "artifacts": self.drive_folder_id("artifacts"), "logs": self.drive_folder_id("logs"),
+            "metadata": self.drive_folder_id("metadata"), "checksums": self.drive_folder_id("checksums"),
+            "receipts": self.drive_folder_id("receipts"), "sync-completed": self.drive_folder_id("sync_completed"),
+            "sync-failed": self.drive_folder_id("sync_failed"),
         }
         def worker():
             candidates = []
@@ -1881,6 +2172,7 @@ class ControlCenter(tk.Tk):
                     for f in self._drive_list(fid, None):
                         dt = self._parse_dt(f.get("createdTime"))
                         if dt and dt.timestamp() < cutoff: candidates.append((label, f))
+                candidates = deduplicate_drive_candidates(candidates)
                 if not delete:
                     total = sum(int(f.get("size") or 0) for _, f in candidates)
                     self.after(0, lambda: messagebox.showinfo(APP_NAME, f"Cleanup preview\n\n{len(candidates)} files older than {days} days\nApprox. {self._bytes(total)}")); return

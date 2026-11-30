@@ -107,9 +107,18 @@ The Drive Sync bridge fails closed when downloaded content exceeds its resource 
 10. Dispatch a Windows/macOS job and verify Artifact -> checksum -> Drive Sync -> receipt.
 
 
-## Bound Google Cloud project
+## Per-user Google Cloud and Drive configuration
 
-This build is pinned to Google Cloud project `shift-calendar-engine` for Drive API enablement and OAuth Client creation. OAuth JSON from a different project is rejected to prevent accidental cross-project credentials.
+Open **Settings → Configure Google Project / Drive Folders** to configure the Google Cloud project ID and the Drive root, artifacts, logs, metadata, checksums, receipts, pending, completed, and failed folder IDs for the current user.
+
+- The selected project ID must match the `project_id` in the imported OAuth client JSON.
+- Project and folder identifiers are validated and saved in the local `config.json`; they are not OAuth credentials or tokens.
+- Existing installations and older settings files continue to use the historical `shift-calendar-engine` project and built-in Drive folder IDs until an override is saved.
+- Clearing an override returns to the historical default. Changing a folder ID does not move, copy, or delete files in Google Drive.
+- When the selected Google Cloud project changes, an OAuth client from another/unknown project and the existing Drive credential path are detached from settings (their files are preserved). Import the client for the new project and authorize Drive again.
+- Export/Import Settings includes the optional configuration. The GitHub Actions Drive secrets remain separate and must still be managed by an authorized repository administrator.
+
+OAuth client JSON and refreshable user credentials remain in private app data and are not included in settings exports.
 
 
 ## Official technical references

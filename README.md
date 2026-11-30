@@ -22,13 +22,15 @@ Desktop OAuth client is recommended. Web OAuth client is also supported when it 
 
 `http://localhost:8765/oauth2callback`
 
-## Workflows
+## Workflow templates
 
-- `.github/workflows/virtual-cloud-runners.yml` — manual Windows/macOS runner dispatch.
-- `.github/workflows/virtual-cloud-drive-sync.yml` — automatic post-run sync plus manual retry.
-- `.github/workflows/build-control-center.yml` — builds `VirtualCloudControlCenter.exe` on `windows-latest`.
+The workflow YAML files are root-level templates in this source repository:
 
-Runner dispatch fails if no project build hook is present. A runner-only smoke test is available only through the explicit `allow_noop=true` workflow input and is clearly labelled as a no-op.
+- `virtual-cloud-runners.yml` — manual Windows/macOS runner dispatch.
+- `virtual-cloud-drive-sync.yml` — automatic post-run sync plus manual retry.
+- `build-control-center.yml` — builds `VirtualCloudControlCenter.exe` on `windows-latest`.
+
+Bootstrap maps these templates into the target Control Plane repository under `.github/workflows/`. They are not themselves active workflows in this template repository. Runner dispatch fails if no project build hook is present. A runner-only smoke test is available only through the explicit `allow_noop=true` workflow input and is clearly labelled as a no-op.
 
 ## Bootstrap safety contract
 
@@ -60,6 +62,15 @@ Optional for private cross-repository checkout:
 - `MULTI_REPO_TOKEN`
 
 
-## Bound Google Cloud project
+## Per-user Google Cloud and Drive configuration
 
-This build is pinned to Google Cloud project `shift-calendar-engine` for Drive API enablement and OAuth Client creation. OAuth JSON from a different project is rejected to prevent accidental cross-project credentials.
+The default Google Cloud project and Drive folder IDs remain available as compatibility defaults for existing installations. They are no longer the only supported configuration: open **Settings → Configure Google Project / Drive Folders** to set the project ID and the nine Drive folder IDs for the current Windows user.
+
+- The configured Google Cloud project ID must match the `project_id` in the imported OAuth client JSON.
+- Folder IDs are validated as identifiers before saving; they are non-secret configuration values.
+- Existing `config.json` files without these optional keys continue to use the historical defaults. The settings backup/export and restore/import flow includes the new fields.
+- Clearing a field restores its historical default. Changing an ID does not move, copy, or delete any Drive data; it only changes the folder the app addresses.
+- If the Google Cloud project changes and the currently selected OAuth client belongs to another project (or cannot be verified), the app clears the OAuth client and Drive credential paths from settings so stale credentials cannot be reused. The files themselves are preserved; import a client for the new project and authorize Drive again.
+- The GitHub Actions Drive secrets remain a separate administrator-managed configuration and are not automatically rewritten by this desktop setting.
+
+OAuth client secrets and refresh tokens remain in the private app-data directory and are never included in the settings export.

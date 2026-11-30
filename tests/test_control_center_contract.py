@@ -1,4 +1,5 @@
 import hashlib
+import json
 import threading
 import time
 import re
@@ -251,6 +252,163 @@ class AtomicSettingsPersistenceTests(unittest.TestCase):
             self.assertEqual(loaded.repo, "owner/repository")
             self.assertEqual(loaded.refresh_seconds, 30)
 
+    def test_legacy_config_keeps_existing_project_and_drive_defaults(self):
+        config = control_center.AppConfig.from_mapping({"repo": "owner/repository"})
+        app = object.__new__(control_center.ControlCenter)
+        app.config_data = config
+        self.assertEqual(app.google_cloud_project_id(), control_center.DEFAULT_GOOGLE_CLOUD_PROJECT)
+        self.assertEqual(app.drive_folder_id("root"), control_center.DRIVE_ROOT_ID)
+        self.assertEqual(app.drive_folder_id("receipts"), control_center.DRIVE_RECEIPTS_ID)
+
+    def test_project_and_folder_overrides_round_trip(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "config.json"
+            config = control_center.AppConfig.from_mapping({
+                "google_cloud_project_id": "my-custom-project-123",
+                "drive_folder_ids": {"root": "custom_root_folder_123", "receipts": "custom_receipts_123"},
+            })
+            with patch.object(control_center, "CONFIG_PATH", target):
+                config.save()
+                loaded = control_center.AppConfig.load()
+            app = object.__new__(control_center.ControlCenter)
+            app.config_data = loaded
+            self.assertEqual(app.google_cloud_project_id(), "my-custom-project-123")
+            self.assertEqual(app.drive_folder_id("root"), "custom_root_folder_123")
+            self.assertEqual(app.drive_folder_id("receipts"), "custom_receipts_123")
+            self.assertEqual(app.drive_folder_url("root"), "https://drive.google.com/drive/folders/custom_root_folder_123")
+
+    def test_invalid_project_and_folder_overrides_are_ignored(self):
+        config = control_center.AppConfig.from_mapping({
+            "google_cloud_project_id": "INVALID PROJECT",
+            "drive_folder_ids": {"root": "../escape", "unknown": "custom_folder_12345"},
+        })
+        self.assertEqual(config.google_cloud_project_id, "")
+        self.assertEqual(config.drive_folder_ids, {})
+
+    def test_project_and_folder_identifier_validation(self):
+        self.assertTrue(control_center.is_valid_google_cloud_project_id("shift-calendar-engine"))
+        self.assertFalse(control_center.is_valid_google_cloud_project_id("INVALID PROJECT"))
+        self.assertFalse(control_center.is_valid_google_cloud_project_id("short"))
+        self.assertTrue(control_center.is_valid_drive_folder_id("custom_folder_12345"))
+        self.assertFalse(control_center.is_valid_drive_folder_id("../outside"))
+        self.assertFalse(control_center.is_valid_drive_folder_id("short"))
+
+    def test_oauth_import_accepts_the_configured_project(self):
+        app = object.__new__(control_center.ControlCenter)
+        app.config_data = control_center.AppConfig(google_cloud_project_id="my-custom-project-123")
+        payload = {"installed": {"client_id": "client-id", "client_secret": "client-secret", "project_id": "my-custom-project-123"}}
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "oauth.json"
+            target = Path(tmp) / "imported.json"
+            source.write_text(json.dumps(payload), encoding="utf-8")
+            with patch.object(control_center, "OAUTH_CLIENT_PATH", target):
+                imported = app._import_oauth_client_json(source)
+            self.assertEqual(imported, target)
+            self.assertEqual(json.loads(target.read_text(encoding="utf-8")), payload)
+
+    def test_oauth_import_rejects_client_without_project_id(self):
+        app = object.__new__(control_center.ControlCenter)
+        app.config_data = control_center.AppConfig(google_cloud_project_id="my-custom-project-123")
+        payload = {"installed": {"client_id": "client-id", "client_secret": "client-secret"}}
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "oauth.json"
+            source.write_text(json.dumps(payload), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "does not include a project_id"):
+                app._import_oauth_client_json(source)
+
+    def test_oauth_import_rejects_a_project_that_does_not_match_settings(self):
+        app = object.__new__(control_center.ControlCenter)
+        app.config_data = control_center.AppConfig(google_cloud_project_id="my-custom-project-123")
+        payload = {"installed": {"client_id": "client-id", "client_secret": "client-secret", "project_id": "other-project-456"}}
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "oauth.json"
+            source.write_text(json.dumps(payload), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "configured for"):
+                app._import_oauth_client_json(source)
+
+
+class OAuthProjectChangeTests(unittest.TestCase):
+    class FakeVar:
+        def __init__(self, value):
+            self.value = value
+
+        def get(self):
+            return self.value
+
+        def set(self, value):
+            self.value = value
+
+    def make_app(self, oauth_path="old-oauth.json", credential_path="old-token.json", oauth_project="shift-calendar-engine"):
+        app = object.__new__(control_center.ControlCenter)
+        app.config_data = control_center.AppConfig(
+            google_cloud_project_id="shift-calendar-engine",
+            oauth_client_path=oauth_path,
+            credential_path=credential_path,
+        )
+        app.oauth_client_var = self.FakeVar(oauth_path)
+        app.cred_var = self.FakeVar(credential_path)
+        app._oauth_project_id = lambda: oauth_project
+        return app
+
+    def test_project_change_detaches_mismatched_oauth_and_token_paths(self):
+        app = self.make_app()
+        changed = app._clear_oauth_state_for_project_change("shift-calendar-engine", "my-custom-project-123")
+        self.assertTrue(changed)
+        self.assertEqual(app.oauth_client_var.get(), "")
+        self.assertEqual(app.cred_var.get(), "")
+        self.assertEqual(app.config_data.oauth_client_path, "")
+        self.assertEqual(app.config_data.credential_path, "")
+
+    def test_project_change_preserves_only_matching_client_and_token(self):
+        app = self.make_app()
+        with tempfile.TemporaryDirectory() as tmp:
+            client = Path(tmp) / "oauth.json"
+            token = Path(tmp) / "token.json"
+            client.write_text(json.dumps({
+                "installed": {"client_id": "new-client", "client_secret": "new-secret", "project_id": "my-custom-project-123"},
+            }), encoding="utf-8")
+            token.write_text(json.dumps({
+                "client_id": "new-client", "client_secret": "new-secret", "refresh_token": "refresh",
+            }), encoding="utf-8")
+            app.oauth_client_var.set(str(client))
+            app.cred_var.set(str(token))
+            changed = app._clear_oauth_state_for_project_change("shift-calendar-engine", "my-custom-project-123")
+        self.assertFalse(changed)
+        self.assertEqual(app.oauth_client_var.get(), str(client))
+        self.assertEqual(app.cred_var.get(), str(token))
+
+    def test_project_change_clears_token_when_client_identity_differs(self):
+        app = self.make_app()
+        with tempfile.TemporaryDirectory() as tmp:
+            client = Path(tmp) / "oauth.json"
+            token = Path(tmp) / "token.json"
+            client.write_text(json.dumps({
+                "installed": {"client_id": "new-client", "client_secret": "new-secret", "project_id": "my-custom-project-123"},
+            }), encoding="utf-8")
+            token.write_text(json.dumps({
+                "client_id": "old-client", "client_secret": "old-secret", "refresh_token": "refresh",
+            }), encoding="utf-8")
+            app.oauth_client_var.set(str(client))
+            app.cred_var.set(str(token))
+            changed = app._clear_oauth_state_for_project_change("shift-calendar-engine", "my-custom-project-123")
+        self.assertTrue(changed)
+        self.assertEqual(app.oauth_client_var.get(), str(client))
+        self.assertEqual(app.cred_var.get(), "")
+
+    def test_unchanged_project_keeps_existing_oauth_state(self):
+        app = self.make_app()
+        changed = app._clear_oauth_state_for_project_change("shift-calendar-engine", "shift-calendar-engine")
+        self.assertFalse(changed)
+        self.assertEqual(app.oauth_client_var.get(), "old-oauth.json")
+        self.assertEqual(app.cred_var.get(), "old-token.json")
+
+    def test_project_change_without_existing_oauth_state_needs_no_reset(self):
+        app = self.make_app(oauth_path="", credential_path="", oauth_project="")
+        changed = app._clear_oauth_state_for_project_change("shift-calendar-engine", "my-custom-project-123")
+        self.assertFalse(changed)
+        self.assertEqual(app.config_data.oauth_client_path, "")
+        self.assertEqual(app.config_data.credential_path, "")
+
 
 class DrivePaginationTests(unittest.TestCase):
     class FakeRequest:
@@ -304,11 +462,13 @@ class DriveCleanupResultTests(unittest.TestCase):
     class FakeDrive:
         def __init__(self, failed_ids=()):
             self.failed_ids = set(failed_ids)
+            self.deleted_ids = []
 
         def files(self):
             return self
 
         def delete(self, fileId):
+            self.deleted_ids.append(fileId)
             return DriveCleanupResultTests.FakeDelete(fileId, self.failed_ids)
 
     def test_cleanup_reports_partial_failures(self):
@@ -320,6 +480,21 @@ class DriveCleanupResultTests(unittest.TestCase):
     def test_cleanup_empty_list_is_successful_noop(self):
         removed, failed, first_error = control_center.delete_drive_candidates(self.FakeDrive(), [])
         self.assertEqual((removed, failed, first_error), (0, 0, None))
+
+    def test_cleanup_deletes_each_file_id_once_when_folders_overlap(self):
+        drive = self.FakeDrive()
+        candidates = [
+            ("artifacts", {"id": "same-file"}),
+            ("logs", {"id": "same-file"}),
+            ("metadata", {"id": "other-file"}),
+        ]
+        removed, failed, first_error = control_center.delete_drive_candidates(drive, candidates)
+        self.assertEqual((removed, failed, first_error), (2, 0, None))
+        self.assertEqual(drive.deleted_ids, ["same-file", "other-file"])
+
+    def test_cleanup_candidate_requires_a_file_id(self):
+        with self.assertRaisesRegex(ValueError, "missing a file ID"):
+            control_center.deduplicate_drive_candidates([("logs", {"name": "missing-id"})])
 
 
 class ArtifactDirectoryVerificationTests(unittest.TestCase):
@@ -354,6 +529,265 @@ class ArtifactDirectoryVerificationTests(unittest.TestCase):
             ok, detail = control_center.ControlCenter._verify_directory(root)
             self.assertFalse(ok)
             self.assertIn("unsafe or invalid", detail)
+
+
+class ImportedProjectOAuthSafetyTests(unittest.TestCase):
+    class FakeVar:
+        def __init__(self, value):
+            self.value = value
+
+        def get(self):
+            return self.value
+
+        def set(self, value):
+            self.value = value
+
+    def make_app(self, oauth_path="old-oauth.json", credential_path="old-token.json", oauth_project="shift-calendar-engine"):
+        app = object.__new__(control_center.ControlCenter)
+        app.config_data = control_center.AppConfig(
+            google_cloud_project_id="shift-calendar-engine",
+            oauth_client_path=oauth_path,
+            credential_path=credential_path,
+        )
+        app.oauth_client_var = self.FakeVar(oauth_path)
+        app.cred_var = self.FakeVar(credential_path)
+        app._oauth_project_id = lambda: oauth_project
+        app.audit = lambda *args, **kwargs: None
+        return app
+
+    def test_imported_project_change_detaches_old_oauth_and_token_paths(self):
+        app = self.make_app()
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "settings.json"
+            source.write_text(json.dumps({
+                "google_cloud_project_id": "my-custom-project-123",
+                "drive_folder_ids": {"root": "custom_root_folder_123"},
+            }), encoding="utf-8")
+            with (
+                patch("control_center.filedialog.askopenfilename", return_value=str(source)),
+                patch.object(control_center.AppConfig, "save"),
+                patch("control_center.messagebox.showwarning") as warning,
+            ):
+                app.import_settings()
+        self.assertEqual(app.config_data.google_cloud_project_id, "my-custom-project-123")
+        self.assertEqual(app.config_data.oauth_client_path, "")
+        self.assertEqual(app.config_data.credential_path, "")
+        self.assertEqual(app.oauth_client_var.get(), "")
+        self.assertEqual(app.cred_var.get(), "")
+        warning.assert_called_once()
+
+    def test_invalid_imported_folder_id_does_not_clear_oauth_state(self):
+        app = self.make_app()
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "settings.json"
+            source.write_text(json.dumps({
+                "google_cloud_project_id": "my-custom-project-123",
+                "drive_folder_ids": {"root": "../invalid"},
+            }), encoding="utf-8")
+            with (
+                patch("control_center.filedialog.askopenfilename", return_value=str(source)),
+                patch("control_center.messagebox.showerror") as error,
+            ):
+                app.import_settings()
+        self.assertEqual(app.config_data.google_cloud_project_id, "shift-calendar-engine")
+        self.assertEqual(app.oauth_client_var.get(), "old-oauth.json")
+        self.assertEqual(app.cred_var.get(), "old-token.json")
+        error.assert_called_once()
+
+    def test_import_without_active_oauth_still_rejects_stale_imported_client(self):
+        app = self.make_app(oauth_path="", credential_path="", oauth_project="")
+        with tempfile.TemporaryDirectory() as tmp:
+            client = Path(tmp) / "oauth.json"
+            client.write_text(json.dumps({
+                "installed": {"client_id": "id", "client_secret": "secret", "project_id": "old-project-123"},
+            }), encoding="utf-8")
+            source = Path(tmp) / "settings.json"
+            source.write_text(json.dumps({
+                "google_cloud_project_id": "my-custom-project-123",
+                "oauth_client_path": str(client),
+                "credential_path": "old-token.json",
+            }), encoding="utf-8")
+            with (
+                patch("control_center.filedialog.askopenfilename", return_value=str(source)),
+                patch.object(control_center.AppConfig, "save"),
+                patch("control_center.messagebox.showwarning") as warning,
+            ):
+                app.import_settings()
+        self.assertEqual(app.config_data.oauth_client_path, "")
+        self.assertEqual(app.config_data.credential_path, "")
+        self.assertEqual(app.oauth_client_var.get(), "")
+        self.assertEqual(app.cred_var.get(), "")
+        warning.assert_called_once()
+
+    def test_import_keeps_matching_client_but_always_clears_old_project_token(self):
+        app = self.make_app()
+        with tempfile.TemporaryDirectory() as tmp:
+            client = Path(tmp) / "oauth.json"
+            client.write_text(json.dumps({
+                "installed": {"client_id": "id", "client_secret": "secret", "project_id": "my-custom-project-123"},
+            }), encoding="utf-8")
+            source = Path(tmp) / "settings.json"
+            source.write_text(json.dumps({
+                "google_cloud_project_id": "my-custom-project-123",
+                "oauth_client_path": str(client),
+                "credential_path": "old-token.json",
+            }), encoding="utf-8")
+            with (
+                patch("control_center.filedialog.askopenfilename", return_value=str(source)),
+                patch.object(control_center.AppConfig, "save"),
+                patch("control_center.messagebox.showwarning") as warning,
+            ):
+                app.import_settings()
+        self.assertEqual(app.config_data.oauth_client_path, str(client))
+        self.assertEqual(app.config_data.credential_path, "")
+        self.assertEqual(app.oauth_client_var.get(), str(client))
+        self.assertEqual(app.cred_var.get(), "")
+        warning.assert_called_once()
+
+    def test_import_same_project_rejects_client_from_another_project(self):
+        app = self.make_app()
+        with tempfile.TemporaryDirectory() as tmp:
+            client = Path(tmp) / "oauth.json"
+            client.write_text(json.dumps({
+                "installed": {"client_id": "foreign-client", "client_secret": "secret", "project_id": "foreign-project-999"},
+            }), encoding="utf-8")
+            source = Path(tmp) / "settings.json"
+            source.write_text(json.dumps({
+                "google_cloud_project_id": "shift-calendar-engine",
+                "oauth_client_path": str(client),
+                "credential_path": "foreign-token.json",
+            }), encoding="utf-8")
+            with (
+                patch("control_center.filedialog.askopenfilename", return_value=str(source)),
+                patch.object(control_center.AppConfig, "save"),
+                patch("control_center.messagebox.showwarning") as warning,
+            ):
+                app.import_settings()
+        self.assertEqual(app.config_data.oauth_client_path, "")
+        self.assertEqual(app.config_data.credential_path, "")
+        self.assertEqual(app.oauth_client_var.get(), "")
+        self.assertEqual(app.cred_var.get(), "")
+        warning.assert_called_once()
+
+    def test_import_same_project_rejects_token_bound_to_another_client(self):
+        app = self.make_app()
+        with tempfile.TemporaryDirectory() as tmp:
+            client = Path(tmp) / "oauth.json"
+            token = Path(tmp) / "token.json"
+            client.write_text(json.dumps({
+                "installed": {"client_id": "selected-client", "client_secret": "selected-secret", "project_id": "shift-calendar-engine"},
+            }), encoding="utf-8")
+            token.write_text(json.dumps({
+                "client_id": "stale-client", "client_secret": "stale-secret", "refresh_token": "refresh",
+            }), encoding="utf-8")
+            source = Path(tmp) / "settings.json"
+            source.write_text(json.dumps({
+                "google_cloud_project_id": "shift-calendar-engine",
+                "oauth_client_path": str(client),
+                "credential_path": str(token),
+            }), encoding="utf-8")
+            with (
+                patch("control_center.filedialog.askopenfilename", return_value=str(source)),
+                patch.object(control_center.AppConfig, "save"),
+                patch("control_center.messagebox.showwarning") as warning,
+            ):
+                app.import_settings()
+        self.assertEqual(app.config_data.oauth_client_path, str(client))
+        self.assertEqual(app.config_data.credential_path, "")
+        self.assertEqual(app.oauth_client_var.get(), str(client))
+        self.assertEqual(app.cred_var.get(), "")
+        warning.assert_called_once()
+
+    def test_import_same_project_keeps_matching_client_and_token(self):
+        app = self.make_app()
+        with tempfile.TemporaryDirectory() as tmp:
+            client = Path(tmp) / "oauth.json"
+            token = Path(tmp) / "token.json"
+            client.write_text(json.dumps({
+                "installed": {"client_id": "selected-client", "client_secret": "selected-secret", "project_id": "shift-calendar-engine"},
+            }), encoding="utf-8")
+            token.write_text(json.dumps({
+                "client_id": "selected-client", "client_secret": "selected-secret", "refresh_token": "refresh",
+            }), encoding="utf-8")
+            source = Path(tmp) / "settings.json"
+            source.write_text(json.dumps({
+                "google_cloud_project_id": "shift-calendar-engine",
+                "oauth_client_path": str(client),
+                "credential_path": str(token),
+            }), encoding="utf-8")
+            with (
+                patch("control_center.filedialog.askopenfilename", return_value=str(source)),
+                patch.object(control_center.AppConfig, "save"),
+                patch("control_center.messagebox.showinfo"),
+            ):
+                app.import_settings()
+        self.assertEqual(app.config_data.oauth_client_path, str(client))
+        self.assertEqual(app.config_data.credential_path, str(token))
+        self.assertEqual(app.oauth_client_var.get(), str(client))
+        self.assertEqual(app.cred_var.get(), str(token))
+
+    def test_oauth_client_readiness_requires_matching_project(self):
+        app = self.make_app(oauth_path="", credential_path="")
+        with tempfile.TemporaryDirectory() as tmp:
+            client = Path(tmp) / "oauth.json"
+            client.write_text(json.dumps({
+                "installed": {
+                    "client_id": "selected-client",
+                    "client_secret": "selected-secret",
+                    "project_id": "shift-calendar-engine",
+                },
+            }), encoding="utf-8")
+            app.oauth_client_var.set(str(client))
+            self.assertTrue(app._oauth_client_ready())
+            client.write_text(json.dumps({
+                "installed": {
+                    "client_id": "foreign-client",
+                    "client_secret": "foreign-secret",
+                    "project_id": "foreign-project-999",
+                },
+            }), encoding="utf-8")
+            self.assertFalse(app._oauth_client_ready())
+
+    def test_drive_oauth_readiness_requires_matching_project_and_client(self):
+        app = self.make_app(oauth_path="", credential_path="")
+        with tempfile.TemporaryDirectory() as tmp:
+            client = Path(tmp) / "oauth.json"
+            token = Path(tmp) / "token.json"
+            client.write_text(json.dumps({
+                "installed": {
+                    "client_id": "selected-client",
+                    "client_secret": "selected-secret",
+                    "project_id": "shift-calendar-engine",
+                },
+            }), encoding="utf-8")
+            token.write_text(json.dumps({
+                "client_id": "selected-client",
+                "client_secret": "selected-secret",
+                "refresh_token": "refresh",
+            }), encoding="utf-8")
+            app.oauth_client_var.set(str(client))
+            app.cred_var.set(str(token))
+            self.assertTrue(app._drive_oauth_ready())
+            token.write_text(json.dumps({
+                "client_id": "foreign-client",
+                "client_secret": "foreign-secret",
+                "refresh_token": "refresh",
+            }), encoding="utf-8")
+            self.assertFalse(app._drive_oauth_ready())
+
+    def test_folder_override_validation_rejects_invalid_values_before_application(self):
+        with self.assertRaisesRegex(ValueError, "Invalid Google Drive folder ID"):
+            control_center.validated_drive_folder_overrides({
+                "root": "valid_folder_id_123",
+                "receipts": "../invalid",
+            })
+        self.assertEqual(
+            control_center.validated_drive_folder_overrides({
+                "root": "valid_folder_id_123",
+                "receipts": control_center.DEFAULT_DRIVE_FOLDER_IDS["receipts"],
+            }),
+            {"root": "valid_folder_id_123"},
+        )
 
 
 if __name__ == "__main__":
