@@ -168,3 +168,65 @@ The Repositories tab accepts arbitrary workflow-dispatch JSON inputs. Those valu
 - PR [#14](https://github.com/phakphum12345/VirtualCloud-ControlCenter/pull/14) merged as `fb9ff1230d45cbeda3f3c55a2967d21b7ce80a19`.
 - [Post-merge Repository Quality](https://github.com/phakphum12345/VirtualCloud-ControlCenter/actions/runs/45120967618) completed successfully.
 - No secret-writing action, Google Drive data operation, or live external integration was performed.
+
+
+## Current-head reconciliation — 2026-11-30
+
+This section supersedes the 2026-11-22 repository-wide audit as the latest repository-state snapshot. It records what was observable through the GitHub repository connection on 2026-11-30; it does not claim local-worktree or live-service access.
+
+### Repository state
+
+- Repository: `phakphum12345/VirtualCloud-ControlCenter` (public, not archived).
+- Default branch: `feature/virtual-cloud-control-center` (the repository does not currently report `main` as its default branch).
+- Audited default-branch HEAD: `0a3915bbe51fe703c504c2c75734cb464862b7f2`.
+- HEAD commit message: `Record workflow-input redaction validation evidence`.
+- Branch inventory: 16 branches were returned by the repository branch listing. Every returned branch reported `protected: false`.
+- Pull requests: PRs #1–#15 were returned as merged; the open-PR search returned zero results.
+- Working tree: not observable through the GitHub API connection; no claim is made about any developer's local uncommitted files.
+- Repository tree: 21 tracked blob paths were returned in the recursive tree, including the two GitHub Actions workflows, three user-facing Markdown documents, Python application/bridge, tests, PowerShell scripts, and workflow templates.
+
+### Current-head CI evidence
+
+For exact default-branch HEAD `0a3915bbe51fe703c504c2c75734cb464862b7f2`:
+
+- [Post-merge Repository Quality run #45121446855](https://github.com/phakphum12345/VirtualCloud-ControlCenter/actions/runs/45121446855) completed with conclusion `success`.
+- Its `windows-quality` job completed successfully. The reported successful steps include Python setup/dependency installation, Python compilation, unit and contract tests, Windows EXE build, YAML parsing, Bootstrap audits under Windows PowerShell 5.1 and PowerShell 7, and repository-wide PowerShell parsing under both shells.
+- The GitHub combined commit-status endpoint returned an empty `statuses` array for this SHA. The successful Actions run above is the positive CI evidence; the empty status array is not counted as a separate check pass.
+- The Actions run inventory returned 115 historical workflow runs. Historical PR runs are not substituted for current-head evidence.
+
+### PR #15 merge reconciliation
+
+- PR [#15 — Record workflow-input redaction validation evidence](https://github.com/phakphum12345/VirtualCloud-ControlCenter/pull/15) is merged.
+- PR #15 head: `4ef1f4a12b5d1b98e635cd81716d47d2970d3b2a`.
+- PR #15 merge commit: `0a3915bbe51fe703c504c2c75734cb464862b7f2`, which matches the audited default-branch HEAD.
+- PR #15 was documentation-only and recorded PR #14's 58/58 unit/contract test result and its PR/post-merge workflow evidence. Those 58 tests belong to PR #14's exact tested head, not a separately counted test total for every subsequent commit.
+
+### Master work register
+
+| Work ID | Work package / evidence | Status | Remaining risk or dependency |
+|---|---|---|---|
+| VCC-001 | Repository identity, default branch, HEAD, branch and PR inventory | Verified snapshot | Recheck before each release; local working tree is not visible remotely |
+| VCC-002 | Existing application, bridge, OAuth callback, config validation and atomic writes | Implemented in merged source; covered by historical unit/contract CI | Full independent source review and desktop-session E2E remain outstanding |
+| VCC-003 | Artifact path safety, ZIP/checksum validation, bounded downloads and pagination | Implemented in merged source; PR CI evidence recorded | Live hostile-artifact and production Drive transfer test not performed |
+| VCC-004 | Workflow-input log redaction | Implemented and merged in PR #14; PR #15 records evidence | No additional blocker identified from the reviewed change summary |
+| VCC-005 | Current default-branch Repository Quality workflow | CI Verified for HEAD `0a3915b` | Only the reported Windows quality job is established by the inspected run |
+| VCC-006 | Branch protection / required status checks | Not enforced according to branch metadata (`protected: false`) | Owner must enable branch protection and required checks; detailed protection endpoint was not readable by this integration (HTTP 403) |
+| VCC-007 | Google OAuth, real Drive read/write, receipt lifecycle and recovery | Not Live Integration Verified | Requires authorized user consent, configured Actions secrets/folders and a safe test Drive target |
+| VCC-008 | Windows/macOS runner dispatch and artifact pipeline | Workflow templates implemented; live pipeline not verified | Requires available runners, authorized dispatch and a non-production test build |
+| VCC-009 | Interactive GUI launch and full desktop OAuth flow | EXE build CI Verified; desktop E2E not verified | Requires an interactive Windows desktop session and owner-operated OAuth consent |
+| VCC-010 | Hard-coded Drive folder identifiers and Google Cloud project identifier | Known configuration debt | Backward-compatible per-user configuration migration needs design, migration tests and rollback before changing behavior |
+| VCC-011 | Bootstrap Control Plane apply / repository provisioning | Plan-only safety behavior implemented; live apply not verified | Explicit owner authorization and a disposable target repository are required |
+| VCC-012 | Production release acceptance | Not accepted | Must close or formally accept VCC-006 through VCC-011 with evidence |
+
+### Current limitations and owner actions
+
+1. Enable branch protection on `feature/virtual-cloud-control-center` and require the applicable successful quality workflows before merge. Branch listing reports all 16 branches as unprotected. The detailed branch-protection endpoint returned HTTP 403 to the connected integration, so no additional settings are inferred.
+2. Configure and verify the Google Actions secrets and Drive folder IDs in an authorized non-production test repository. Do not place OAuth credentials or tokens in source code or audit logs.
+3. Run an owner-authorized live integration test using a disposable Drive folder and a harmless test workflow. Verify OAuth consent, Drive API read/write, runner dispatch, artifact download, SHA-256 verification, upload, receipt and retry/recovery. Record each stage independently.
+4. Exercise the packaged application in an interactive Windows session; a successful EXE build is not proof of desktop startup or live OAuth.
+5. Design a migration for the source-pinned Drive folder IDs and Google Cloud project identifier. Preserve existing defaults for users who have not migrated, validate IDs, and provide rollback before removing constants.
+6. Keep Bootstrap `-Apply` and any external repository/secret mutation behind explicit owner approval and a disposable target.
+
+### Acceptance decision
+
+**Release readiness: NOT ACCEPTED for production live integration.** The default-branch HEAD and its Repository Quality run are verified as described above. Source-level features and historical PR tests are not equivalent to a live Google OAuth/Drive/runner E2E. No live external integration, production provisioning, secret write, or Bootstrap `-Apply` was executed for this audit.
