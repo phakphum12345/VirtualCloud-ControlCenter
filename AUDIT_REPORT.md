@@ -245,3 +245,15 @@ A canonical project guide was added at [docs/PROJECT_DOCUMENTATION.md](docs/PROJ
 - Live Google OAuth/Drive, Windows/macOS runner E2E, interactive GUI startup, Bootstrap apply and production acceptance remain unverified.
 
 This entry is a documentation-state snapshot, not a new runtime test result. The exact current branch and commit must be rechecked before merging this documentation PR or making a release decision.
+
+
+## Documentation source and workflow-path audit — 2026-11-30
+
+Official reference material has been added to `docs/PROJECT_DOCUMENTATION.md` and `CONTROL_CENTER_README.md` (Google Drive API Python quickstart and scope guidance, installed-app OAuth guidance, GitHub Actions secure-use guidance, Python Tkinter documentation, and PyInstaller usage documentation). External quickstarts are explanatory references only; repository source and tests remain authoritative for actual product behavior.
+
+A source-tree comparison identified a concrete stale manual build workflow:
+- The baseline tree contains `control_center.py`, `bridge_worker.py`, `requirements.txt`, `build-control-center.ps1`, `virtual-cloud-runners.yml`, and `virtual-cloud-drive-sync.yml` at repository root.
+- `build-control-center.yml` refers to `tools/virtual-cloud/requirements.txt`, `tools/virtual-cloud/... `, and `app/control_center.py`, which are not present in that baseline tree.
+- The Repository Quality workflow instead invokes the root-level `build-control-center.ps1`; its successful run is evidence for that CI path, not for the stale standalone manual workflow.
+
+This mismatch is recorded as **documentation/source reconciliation finding** and remains an implementation/workflow repair item. The documentation PR does not silently modify workflow behavior. Do not advertise the standalone manual build workflow as verified until its paths are corrected and it completes on an exact commit.
