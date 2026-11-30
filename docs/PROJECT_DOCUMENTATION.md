@@ -73,9 +73,9 @@ Opening the Cloud Console or consent page is not proof that API enablement or au
 
 OAuth client JSON and generated user credentials are private. Keep them in the application's private local data directory; do not commit them, paste them into chat, or place them in documentation. Never include token values, private keys, or credential JSON in issue/PR comments or logs.
 
-### Configuration state and pending migration
+### Per-user Google Cloud and Drive configuration
 
-Configuration behavior is release-dependent. Older installations may use a historical default Google Cloud project and Drive folder IDs, while later releases may support per-user overrides. Verify the installed release's actual configuration schema and source before relying on an override; do not infer feature availability from this guide alone. Preserve existing settings when upgrading, and verify the effective project and folder IDs before authorizing Drive.
+The current source release supports optional per-user Google Cloud project IDs and Drive folder-ID overrides while retaining historical defaults when an override is blank or absent. The OAuth Client JSON must include a project_id matching the effective project. A refresh-token file is accepted only when its client_id and client_secret match the selected OAuth client and the client belongs to the effective project. Project changes detach stale or unverified credential paths; settings import requires fresh authorization when switching projects. Runtime Drive readiness and Drive service creation repeat the identity check before API use. Older installed packages may differ, so verify the exact installed version before relying on these controls.
 
 ## 5. GitHub Actions secrets and privilege boundaries
 
@@ -93,7 +93,7 @@ Drive Actions secrets are configured separately by an authorized repository admi
 - `GDRIVE_SYNC_COMPLETED_FOLDER_ID`
 - `GDRIVE_SYNC_FAILED_FOLDER_ID`
 
-Optional private cross-repository access uses `MULTI_REPO_TOKEN`. The desktop application's separately named, explicitly confirmed setup action may write the active GitHub CLI token to that one secret. This is distinct from safe Bootstrap and does not configure the Drive secrets. Never display or store the token in local settings.
+Optional private cross-repository access uses `MULTI_REPO_TOKEN`. The desktop application's separately named, explicitly confirmed setup action may write the active GitHub CLI token to that one secret. This is distinct from safe Bootstrap and does not configure the Drive secrets. Never display or store the token in local settings. The desktop per-user project/folder settings and local OAuth token do not change the Actions runner's identity or destination. GitHub Actions uses its own administrator-managed GDRIVE_USER_CREDENTIALS_JSON and folder-ID secrets. If desktop and automation must target the same project, an authorized repository administrator must update and validate the Actions secrets separately; never couple a local user's setting to shared runner secrets automatically.
 
 Use least privilege and a disposable target repository for operational acceptance. Secret creation or replacement is a privileged action and must be separately approved.
 
@@ -105,6 +105,7 @@ The documented bridge safety contract includes:
 - Maximum 1 GiB total uncompressed content per ZIP.
 - Maximum 10,000 ZIP members.
 - Maximum 4 MiB checksum manifest.
+- Maximum 100 GitHub API pages and 100 Google Drive pages per operation; repeated GitHub pagination URLs and Drive page tokens are rejected.
 - Incremental SHA-256 processing.
 - Rejection of duplicate ZIP member names and ambiguous checksum manifests.
 - Safe local temporary filenames derived from validated artifact identifiers/names.
@@ -139,9 +140,9 @@ For failures, preserve the original run ID, artifact ID/name, error category and
 - Never commit OAuth JSON, refresh tokens, GitHub tokens, private keys, or user credentials.
 - Do not paste secrets into chat, source, issue comments, workflow inputs, or diagnostic output.
 - Workflow-dispatch values may be sensitive; logs should redact values and audit records should avoid persisting supplied input values.
-- **Implemented in the documented baseline:** validate run IDs; restrict GitHub next-link URLs to `api.github.com`; validate archive paths and checksum manifests as covered by the bridge tests.
-- **Required controls to verify for each release:** validate Google Drive folder IDs before API use, and impose explicit bounds on Drive/GitHub pagination loops and page counts. Confirm these protections in the exact release source and tests; if either is absent, record it as outstanding and do not assume malformed IDs or unbounded/repeated cursors are rejected.
-- Keep downloads and archive expansion within the documented size/member limits. Do not describe pagination as bounded unless the exact release implements and tests those bounds.
+- **Implemented and CI-verified in this source release:** validate run IDs; restrict GitHub next-link URLs to HTTPS `api.github.com`; validate archive paths and checksum manifests; validate all eight Drive folder IDs before creating the Drive API client and again before folder queries; cap GitHub and Drive pagination at 100 pages and reject repeated URLs/tokens.
+- These are source-code and automated-test claims, not proof of a live Drive transfer. Verify the exact installed release before relying on them; if a target repository is older, record missing controls as outstanding.
+- Keep downloads and archive expansion within the documented size/member limits.
 - Treat API failures and unknown states as Unknown/Failed, not as Idle/Ready.
 - Use atomic replacement for local configuration/credential writes where implemented.
 - Keep Bootstrap plan-only unless an explicitly authorized, separately reviewed apply operation exists.
