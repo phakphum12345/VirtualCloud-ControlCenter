@@ -10,6 +10,7 @@ from bridge_worker import (
     find_named_files,
     get_all_items,
     safe_artifact_file_stem,
+    validate_drive_folder_id,
     validate_run_id,
     verify_artifact_zip,
 )
@@ -97,11 +98,51 @@ class DriveFilePaginationTests(unittest.TestCase):
 
     def test_find_named_files_reads_all_pages(self):
         drive = self.FakeDrive()
-        result = find_named_files(drive, "folder-id", "receipt.json")
+        result = find_named_files(drive, "folder_id_123", "receipt.json")
         self.assertEqual([item["id"] for item in result], ["first", "second"])
         self.assertEqual(len(drive.file_api.calls), 2)
         self.assertEqual(drive.file_api.calls[0]["pageSize"], 1000)
         self.assertEqual(drive.file_api.calls[1]["pageToken"], "next-page")
+
+    def test_find_named_files_rejects_invalid_folder_id_before_request(self):
+        drive = self.FakeDrive()
+        with self.assertRaisesRegex(ValueError, "Google Drive folder ID"):
+            find_named_files(drive, "../escape", "receipt.json")
+        self.assertEqual(drive.file_api.calls, [])
+
+    def test_find_named_files_enforces_page_limit(self):
+        drive = self.FakeDrive()
+        with patch("bridge_worker.MAX_DRIVE_PAGES", 1):
+            with self.assertRaisesRegex(RuntimeError, "exceeded 1 pages"):
+                find_named_files(drive, "folder_id_123", "receipt.json")
+        self.assertEqual(len(drive.file_api.calls), 1)
+
+    def test_find_named_files_rejects_repeated_page_token(self):
+        class RepeatingFiles:
+            def list(self, **kwargs):
+                return DriveFilePaginationTests.FakeRequest({
+                    "files": [],
+                    "nextPageToken": "same-token",
+                })
+
+        class RepeatingDrive:
+            def files(self):
+                return RepeatingFiles()
+
+        with self.assertRaisesRegex(RuntimeError, "repeated page token"):
+            find_named_files(RepeatingDrive(), "folder_id_123", "receipt.json")
+
+
+class DriveFolderIdValidationTests(unittest.TestCase):
+    def test_valid_folder_id_is_returned_unchanged(self):
+        value = "A1_b2-C3_d4"
+        self.assertEqual(validate_drive_folder_id(value), value)
+
+    def test_invalid_folder_ids_are_rejected(self):
+        for value in ("", "../escape", "short", "folder id 123", "a" * 201, None):
+            with self.subTest(value=value):
+                with self.assertRaisesRegex(ValueError, "Google Drive folder ID"):
+                    validate_drive_folder_id(value)
 
 
 class GitHubListPaginationTests(unittest.TestCase):
@@ -156,6 +197,32 @@ class GitHubListPaginationTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "must be a list"):
             get_all_items(session, first, "jobs")
         self.assertTrue(response.closed)
+
+    def test_get_all_items_rejects_repeated_pagination_url(self):
+        first = "https://api.github.com/repos/example/repo/actions/runs/1/jobs?per_page=100"
+        response = self.FakeResponse({"jobs": []}, first)
+        session = self.FakeSession({first: response})
+        with self.assertRaisesRegex(RuntimeError, "repeated URL"):
+            get_all_items(session, first, "jobs")
+        self.assertEqual(session.urls, [first])
+        self.assertTrue(response.closed)
+
+    def test_get_all_items_enforces_page_limit(self):
+        first = "https://api.github.com/repos/example/repo/actions/runs/1/jobs?per_page=100"
+        second = "https://api.github.com/repos/example/repo/actions/runs/1/jobs?per_page=100&page=2"
+        response = self.FakeResponse({"jobs": []}, second)
+        session = self.FakeSession({first: response, second: self.FakeResponse({"jobs": []})})
+        with patch("bridge_worker.MAX_GITHUB_API_PAGES", 1):
+            with self.assertRaisesRegex(RuntimeError, "exceeded 1 pages"):
+                get_all_items(session, first, "jobs")
+        self.assertEqual(session.urls, [first])
+        self.assertTrue(response.closed)
+
+    def test_get_all_items_rejects_external_initial_url(self):
+        session = self.FakeSession({})
+        with self.assertRaisesRegex(RuntimeError, "api.github.com"):
+            get_all_items(session, "https://evil.example/steal", "jobs")
+        self.assertEqual(session.urls, [])
 
 
 class DownloadBytesTests(unittest.TestCase):

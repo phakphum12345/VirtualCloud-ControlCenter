@@ -31,6 +31,8 @@ MAX_DOWNLOAD_BYTES = 512 * 1024 * 1024
 MAX_ARTIFACT_UNCOMPRESSED_BYTES = 1024 * 1024 * 1024
 MAX_ARTIFACT_MEMBERS = 10_000
 MAX_CHECKSUM_MANIFEST_BYTES = 4 * 1024 * 1024
+MAX_GITHUB_API_PAGES = 100
+MAX_DRIVE_PAGES = 100
 DOWNLOAD_CHUNK_SIZE = 1024 * 1024
 
 
@@ -49,6 +51,22 @@ def validate_run_id(value: str) -> str:
     if not isinstance(value, str) or re.fullmatch(r"[0-9]+", value) is None:
         raise ValueError("GitHub Actions run ID must contain ASCII digits only.")
     return value
+
+
+def validate_drive_folder_id(value: object) -> str:
+    """Accept only opaque Drive IDs; reject query injection and path-like values."""
+    if not isinstance(value, str) or re.fullmatch(r"[A-Za-z0-9_-]{10,200}", value) is None:
+        raise ValueError("Google Drive folder ID must contain 10-200 ASCII letters, digits, hyphens, or underscores.")
+    return value
+
+
+def is_github_api_url(value: str) -> bool:
+    try:
+        parsed = urlsplit(value)
+    except ValueError:
+        return False
+    return parsed.scheme == "https" and parsed.netloc == "api.github.com"
+
 
 def safe_artifact_file_stem(artifact_id: object, artifact_name: object) -> str:
     """Build a unique, filesystem-safe local stem from untrusted artifact metadata."""
@@ -80,9 +98,19 @@ def get_json(session: requests.Session, url: str) -> Any:
     return response.json()
 
 def get_all_items(session: requests.Session, url: str, key: str) -> list[dict[str, Any]]:
-    """Follow GitHub API pagination links and collect every item in a list response."""
+    """Follow GitHub API pagination with same-origin and page-count guards."""
     items: list[dict[str, Any]] = []
+    visited_urls: set[str] = set()
+    pages = 0
     while url:
+        if not is_github_api_url(url):
+            raise RuntimeError("GitHub API pagination URL must remain on https://api.github.com")
+        if url in visited_urls:
+            raise RuntimeError("GitHub API pagination returned a repeated URL")
+        pages += 1
+        if pages > MAX_GITHUB_API_PAGES:
+            raise RuntimeError(f"GitHub API pagination exceeded {MAX_GITHUB_API_PAGES} pages")
+        visited_urls.add(url)
         response = session.get(url, timeout=60)
         try:
             response.raise_for_status()
@@ -93,10 +121,8 @@ def get_all_items(session: requests.Session, url: str, key: str) -> list[dict[st
             next_url = response.links.get("next", {}).get("url")
         finally:
             response.close()
-        if next_url:
-            parsed = urlsplit(next_url)
-            if parsed.scheme != "https" or parsed.netloc != "api.github.com":
-                raise RuntimeError("GitHub pagination link must remain on https://api.github.com")
+        if next_url and not is_github_api_url(next_url):
+            raise RuntimeError("GitHub pagination link must remain on https://api.github.com")
         url = next_url
     return items
 
@@ -139,11 +165,21 @@ def escape_drive_query(value: str) -> str:
 
 
 def find_named_files(drive, folder_id: str, name: str) -> list[dict[str, Any]]:
-    """Return every matching Drive file, not just the first API page."""
+    """Return matching Drive files with validated IDs and bounded pagination."""
+    folder_id = validate_drive_folder_id(folder_id)
     q = f"'{folder_id}' in parents and name = '{escape_drive_query(name)}' and trashed = false"
     files: list[dict[str, Any]] = []
     page_token = None
+    seen_tokens: set[str] = set()
+    pages = 0
     while True:
+        pages += 1
+        if pages > MAX_DRIVE_PAGES:
+            raise RuntimeError(f"Google Drive pagination exceeded {MAX_DRIVE_PAGES} pages")
+        if page_token:
+            if page_token in seen_tokens:
+                raise RuntimeError("Google Drive pagination returned a repeated page token")
+            seen_tokens.add(page_token)
         params = {
             "q": q,
             "fields": "nextPageToken,files(id,name,webViewLink,parents)",
@@ -153,9 +189,12 @@ def find_named_files(drive, folder_id: str, name: str) -> list[dict[str, Any]]:
             params["pageToken"] = page_token
         result = drive.files().list(**params).execute()
         files.extend(result.get("files", []))
-        page_token = result.get("nextPageToken")
-        if not page_token:
+        next_page_token = result.get("nextPageToken")
+        if not next_page_token:
             return files
+        if next_page_token in seen_tokens:
+            raise RuntimeError("Google Drive pagination returned a repeated page token")
+        page_token = next_page_token
 
 
 def upsert_file(drive, local_path: Path, folder_id: str, name: str | None = None):
@@ -293,14 +332,14 @@ def main() -> int:
     run_id = validate_run_id(require("GITHUB_RUN_ID"))
     drive_user = require("GDRIVE_USER_CREDENTIALS_JSON")
     folders = {
-        "artifacts": require("GDRIVE_ARTIFACTS_FOLDER_ID"),
-        "logs": require("GDRIVE_LOGS_FOLDER_ID"),
-        "metadata": require("GDRIVE_RUN_METADATA_FOLDER_ID"),
-        "checksums": require("GDRIVE_CHECKSUMS_FOLDER_ID"),
-        "receipts": require("GDRIVE_RECEIPTS_FOLDER_ID"),
-        "pending": require("GDRIVE_SYNC_PENDING_FOLDER_ID"),
-        "completed": require("GDRIVE_SYNC_COMPLETED_FOLDER_ID"),
-        "failed": require("GDRIVE_SYNC_FAILED_FOLDER_ID"),
+        "artifacts": validate_drive_folder_id(require("GDRIVE_ARTIFACTS_FOLDER_ID")),
+        "logs": validate_drive_folder_id(require("GDRIVE_LOGS_FOLDER_ID")),
+        "metadata": validate_drive_folder_id(require("GDRIVE_RUN_METADATA_FOLDER_ID")),
+        "checksums": validate_drive_folder_id(require("GDRIVE_CHECKSUMS_FOLDER_ID")),
+        "receipts": validate_drive_folder_id(require("GDRIVE_RECEIPTS_FOLDER_ID")),
+        "pending": validate_drive_folder_id(require("GDRIVE_SYNC_PENDING_FOLDER_ID")),
+        "completed": validate_drive_folder_id(require("GDRIVE_SYNC_COMPLETED_FOLDER_ID")),
+        "failed": validate_drive_folder_id(require("GDRIVE_SYNC_FAILED_FOLDER_ID")),
     }
 
     session = github_session(token)
