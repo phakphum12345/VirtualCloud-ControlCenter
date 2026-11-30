@@ -75,7 +75,7 @@ OAuth client JSON and generated user credentials are private. Keep them in the a
 
 ### Configuration state and pending migration
 
-At the documentation baseline, README.md describes the Google Cloud project as source-pinned to `shift-calendar-engine`. PR #17 proposes optional per-user Google Cloud project and Drive folder overrides while retaining historical defaults. PR #17 is **open and unmerged** at head `b9913e6f89b5376c3f587a24fef59706cfdaa672`; its changes must not be described as part of the merged baseline until merged. Review status recorded in the PR description says code review completed with no findings, but a completed exact-head security-review receipt was not visible. Do not claim security review is complete.
+Configuration behavior is release-dependent. Older installations may use a historical default Google Cloud project and Drive folder IDs, while later releases may support per-user overrides. Verify the installed release's actual configuration schema and source before relying on an override; do not infer feature availability from this guide alone. Preserve existing settings when upgrading, and verify the effective project and folder IDs before authorizing Drive.
 
 ## 5. GitHub Actions secrets and privilege boundaries
 
@@ -140,8 +140,8 @@ For failures, preserve the original run ID, artifact ID/name, error category and
 - Do not paste secrets into chat, source, issue comments, workflow inputs, or diagnostic output.
 - Workflow-dispatch values may be sensitive; logs should redact values and audit records should avoid persisting supplied input values.
 - **Implemented in the documented baseline:** validate run IDs; restrict GitHub next-link URLs to `api.github.com`; validate archive paths and checksum manifests as covered by the bridge tests.
-- **Outstanding / not yet enforced in the documented baseline:** validate Google Drive folder IDs before API use, and impose explicit bounds on Drive/GitHub pagination loops and page counts. PR #18 proposes this hardening but remains open and unmerged; operators must not assume these cases are rejected or bounded today.
-- Keep downloads and archive expansion within the documented size/member limits. Pagination bounds remain a follow-up until implemented and tested.
+- **Required controls to verify for each release:** validate Google Drive folder IDs before API use, and impose explicit bounds on Drive/GitHub pagination loops and page counts. Confirm these protections in the exact release source and tests; if either is absent, record it as outstanding and do not assume malformed IDs or unbounded/repeated cursors are rejected.
+- Keep downloads and archive expansion within the documented size/member limits. Do not describe pagination as bounded unless the exact release implements and tests those bounds.
 - Treat API failures and unknown states as Unknown/Failed, not as Idle/Ready.
 - Use atomic replacement for local configuration/credential writes where implemented.
 - Keep Bootstrap plan-only unless an explicitly authorized, separately reviewed apply operation exists.
