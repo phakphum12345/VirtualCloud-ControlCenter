@@ -31,6 +31,7 @@ $checks = [ordered]@{
     'Target hashes are revalidated' = ($source -match 'Target changed after planning' -and $source -match 'Target appeared after planning')
     'Clone origin is exact' = ($source -match 'exact requested GitHub repository')
     'Copied files are hash-verified' = ($source -match 'Post-copy hash verification failed')
+    'Canonical project documentation is included in target layout' = ($source -match "'docs/PROJECT_DOCUMENTATION\.md'\s*=\s*'docs/PROJECT_DOCUMENTATION\.md'")
     '.gitignore is read as bytes' = ($source -match 'ReadAllBytes')
     '.gitignore is written as bytes' = ($source -match 'WriteAllBytes')
     'Service-account JSON is ignored' = ($source -match '\*service-account\*\.json')
