@@ -247,13 +247,34 @@ A canonical project guide was added at [docs/PROJECT_DOCUMENTATION.md](docs/PROJ
 This entry is a documentation-state snapshot, not a new runtime test result. The exact current branch and commit must be rechecked before merging this documentation PR or making a release decision.
 
 
-## Documentation source and workflow-path audit — 2026-11-30
+## Documentation source and target-workflow layout reconciliation — 2026-11-30
 
 Official reference material has been added to `docs/PROJECT_DOCUMENTATION.md` and `CONTROL_CENTER_README.md` (Google Drive API Python quickstart and scope guidance, installed-app OAuth guidance, GitHub Actions secure-use guidance, Python Tkinter documentation, and PyInstaller usage documentation). External quickstarts are explanatory references only; repository source and tests remain authoritative for actual product behavior.
 
-A source-tree comparison identified a concrete stale manual build workflow:
-- The baseline tree contains `control_center.py`, `bridge_worker.py`, `requirements.txt`, `build-control-center.ps1`, `virtual-cloud-runners.yml`, and `virtual-cloud-drive-sync.yml` at repository root.
-- `build-control-center.yml` refers to `tools/virtual-cloud/requirements.txt`, `tools/virtual-cloud/... `, and `app/control_center.py`, which are not present in that baseline tree.
-- The Repository Quality workflow instead invokes the root-level `build-control-center.ps1`; its successful run is evidence for that CI path, not for the stale standalone manual workflow.
+### Verified source-to-target mapping
 
-This mismatch is recorded as **documentation/source reconciliation finding** and remains an implementation/workflow repair item. The documentation PR does not silently modify workflow behavior. Do not advertise the standalone manual build workflow as verified until its paths are corrected and it completes on an exact commit.
+The source repository intentionally stores the application files and workflow templates at its root. Inspection of `bootstrap-control-plane.ps1` confirms that its `$copies` mapping prepares the target repository layout:
+
+| Source repository path | Target repository path |
+|---|---|
+| `virtual-cloud-runners.yml` | `.github/workflows/virtual-cloud-runners.yml` |
+| `virtual-cloud-drive-sync.yml` | `.github/workflows/virtual-cloud-drive-sync.yml` |
+| `build-control-center.yml` | `.github/workflows/build-control-center.yml` |
+| `control_center.py` | `app/control_center.py` |
+| `bridge_worker.py` | `tools/virtual-cloud/bridge_worker.py` |
+| `requirements.txt` | `tools/virtual-cloud/requirements.txt` |
+| `build-control-center.ps1` | `tools/virtual-cloud/build-control-center.ps1` |
+| `run-control-center.bat` | `tools/virtual-cloud/run-control-center.bat` |
+| `authorize-gdrive-user.ps1` | `tools/virtual-cloud/authorize-gdrive-user.ps1` |
+| `bootstrap-control-plane.ps1` | `tools/virtual-cloud/bootstrap-control-plane.ps1` |
+
+**Correction to the preceding audit interpretation:** the references to `tools/virtual-cloud/...` and `app/control_center.py` inside `build-control-center.yml` (and the bridge path in `virtual-cloud-drive-sync.yml`) are target-repository paths created by Bootstrap. They are not evidence of a stale path or a defect in the workflow template. The templates are not expected to run directly from this source repository before Bootstrap has prepared the target layout.
+
+The repository-quality workflow separately builds this source repository through the root-level `build-control-center.ps1`. Its successful CI run validates that source-build path only; it does not prove that Bootstrap successfully prepared a target repository or that the generated target workflows have completed a live run.
+
+### Remaining verification
+
+- Keep target-repository workflow execution as an explicit operational acceptance item.
+- Do not perform Bootstrap apply or remote repository mutation without owner approval and a disposable target.
+- PR #18's folder-ID validation and pagination-bound changes remain pending until its exact head is reconciled, tested and merged.
+- Continue to distinguish source-template static validation, source-repository CI, target-repository workflow execution and live Google Drive integration as separate evidence classes.
