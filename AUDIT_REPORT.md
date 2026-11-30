@@ -278,3 +278,65 @@ The repository-quality workflow separately builds this source repository through
 - Do not perform Bootstrap apply or remote repository mutation without owner approval and a disposable target.
 - PR #18's folder-ID validation and pagination-bound changes were subsequently merged as `9b7e46cb202bec6a596c8aa4c348ba68d973b589`; see the latest reconciliation at the end of this report.
 - Continue to distinguish source-template static validation, source-repository CI, target-repository workflow execution and live Google Drive integration as separate evidence classes.
+
+## Latest repository reconciliation — 2026-11-30 (after PR #18)
+
+This section supersedes earlier current-head and documentation snapshots above. Evidence was re-read from GitHub after all three current PRs merged. It records source-repository CI and merge state only; it does not claim local GUI, live OAuth/Drive, runner dispatch, target Bootstrap apply, or production acceptance.
+
+### Repository state
+
+- Repository: `phakphum12345/VirtualCloud-ControlCenter`.
+- Default branch: `feature/virtual-cloud-control-center`.
+- Exact default-branch HEAD: `9b7e46cb202bec6a596c8aa4c348ba68d973b589`.
+- All PRs #1–#19 are merged; the open-PR query returned zero open PRs.
+- The latest branch inventory returned 20 branches; every returned branch reports `protected: false`. Branch protection and required checks remain an owner/admin action.
+- The GitHub API does not expose any developer's local working tree; no claim is made about uncommitted local files.
+
+### PR merge and exact-head CI evidence
+
+| PR | Exact PR head | Merge commit | Exact-head CI | Post-merge CI |
+|---|---|---|---|---|
+| #19 — portable project documentation and Bootstrap target audit template | `20a0ee797e7c8541ed89a878f5680492c7795739` | `0422dd1194236935c507ea32e134b22333ff50b1` | Repository Quality #95 (`46383909815`) and Bootstrap Safety Audit #83 (`46383909833`) — success | Repository Quality push run `46385731660` — success |
+| #17 — per-user Google project and Drive folder configuration | `39167392def900fcaf781c9472d9ade12bcd361e` | `bc9b028ffa4903066517835facf760ccc643622e` | Repository Quality #103 (`46386362007`) and Bootstrap Safety Audit #90 (`46386361998`) — success | Repository Quality push run `46387313903` — success |
+| #18 — Drive folder-ID validation and bounded bridge pagination | `284ba856d4ed70899b34ffbdf7dfc5a71c72ca5e` | `9b7e46cb202bec6a596c8aa4c348ba68d973b589` | Repository Quality #105 (`46387860833`) and Bootstrap Safety Audit #92 (`46387860917`) — success | Repository Quality push run `46388256757` — success |
+
+The three PRs were merged by squash in dependency order: documentation/Bootstrap foundation, per-user project/OAuth configuration, then bridge folder/pagination hardening. PR #18 was rebased onto the merged default branch and its exact diff was verified to contain only `README.md`, `bridge_worker.py`, and `tests/test_bridge_worker.py`.
+
+### Current implementation state
+
+- Portable documentation: `docs/PROJECT_DOCUMENTATION.md` is linked from the user-facing guides and copied by Bootstrap. A neutral `docs/AUDIT_REPORT_TEMPLATE.md` is installed as target `AUDIT_REPORT.md`; the source repository's historical audit log is not copied to a target.
+- Per-user configuration: optional Google Cloud project and Drive folder overrides retain historical defaults when absent or blank.
+- OAuth identity binding: client JSON must identify the configured project; refresh-token client_id/client_secret must match the selected OAuth client before readiness or Drive service creation. Project changes detach stale or unverified credential paths.
+- Trust boundary: desktop per-user settings do not modify GitHub Actions secrets. The runner uses its own administrator-managed Drive credential and folder-ID secrets.
+- Bridge safety: all eight Drive folder IDs used by the bridge are validated before Drive client creation and before folder queries; GitHub pagination is HTTPS `api.github.com` only; GitHub and Drive pagination are each bounded at 100 pages, with repeated URLs/tokens rejected.
+- The current source branch is CI-verified through the post-merge Windows build, unit/contract tests, YAML parsing and PowerShell 5.1/7 checks recorded above.
+
+### Remaining work and explicit acceptance limits
+
+| Work ID | Current status | Remaining evidence or owner action |
+|---|---|---|
+| VCC-001 — repository identity and branch/PR reconciliation | Verified for HEAD `9b7e46c` | Recheck before each release |
+| VCC-002 — desktop application, settings and OAuth code | Implemented and source CI-verified | Interactive GUI startup and real OAuth consent/callback still require an owner-operated Windows session |
+| VCC-003 — artifact integrity and bridge safety | Implemented and source CI-verified | Live Drive transfer, receipt, retry and recovery against a disposable Drive folder remain unverified |
+| VCC-004 — workflow-input redaction | Implemented and merged in PR #14 | No additional blocker identified in the reviewed change |
+| VCC-005 — current Repository Quality | Post-merge CI success on HEAD `9b7e46c` | Recheck on future commits |
+| VCC-006 — branch protection and required checks | Not enforced; all 20 returned branches report unprotected | Owner/admin must enable branch protection and require applicable checks |
+| VCC-007 — Google OAuth and real Drive operations | Not Live Integration Verified | Requires user consent, correct OAuth client, admin-managed Actions secrets and disposable Drive target |
+| VCC-008 — Windows/macOS runner dispatch and artifact pipeline | Source workflows/build are CI-verified; live pipeline not verified | Requires authorized runner dispatch and non-production artifact round-trip |
+| VCC-009 — interactive desktop GUI | EXE build CI-verified; GUI not verified | Requires interactive Windows desktop session and owner smoke test |
+| VCC-010 — per-user project/folder configuration | Implemented and merged in PR #17 | Verify upgrade behavior on existing user profiles |
+| VCC-011 — Bootstrap apply / repository provisioning | Plan-only safety behavior implemented; live apply not verified | Explicit owner approval and disposable target repository required |
+| VCC-012 — production release acceptance | **NOT ACCEPTED** | Close or formally accept VCC-006 through VCC-011 with evidence |
+
+### OAuth callback report requiring attribution
+
+A user-reported callback URL contained the scope `https://www.googleapis.com/auth/flexible-api`. The Control Center's Drive flow uses `https://www.googleapis.com/auth/drive`; the scopes do not match. The originating application has not been confirmed, so this error is not attributed to the Control Center and no claim is made that it is fixed. Do not retain or share callback URLs containing authorization codes or state values. Re-run authorization from the originating application after identifying it.
+
+### Review evidence limitation
+
+The independent Codex review service reported its usage limit during the latest PR #17/#18 review requests. Existing inline findings were addressed or resolved, and a manual source review was performed, but no new independent exact-head Codex security-review receipt is claimed for those final heads. This limitation does not change the CI results above and must be considered in future high-risk changes.
+
+### Release decision
+
+**Source repository: all tracked PR work #1–#19 is merged and the latest default-branch Repository Quality push run is successful. Production/live-integration readiness remains NOT ACCEPTED.** Source CI is not equivalent to interactive GUI startup, live Google OAuth/Drive, runner dispatch, target-repository Bootstrap apply, or production acceptance. No live external integration, production provisioning, secret write, or Bootstrap `-Apply` was executed in this reconciliation.
+
