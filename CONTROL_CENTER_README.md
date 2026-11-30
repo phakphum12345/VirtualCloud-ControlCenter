@@ -1,5 +1,7 @@
 # Virtual Cloud Control Center v3.3
 
+> See [Complete Project Documentation](docs/PROJECT_DOCUMENTATION.md) for the canonical document map, verification vocabulary, current PR status, security boundaries and release acceptance checklist.
+
 Windows desktop control application for `DRIVE_VIRTUAL_CLOUD` + GitHub Actions.
 
 ## Google Cloud + Drive setup is now guided in the app
