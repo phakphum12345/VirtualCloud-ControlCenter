@@ -1,0 +1,211 @@
+# Project Documentation — Virtual Cloud Control Center
+
+**Documentation status:** Reconciliation in progress  
+**Repository:** `phakphum12345/VirtualCloud-ControlCenter`  
+**Documentation baseline:** `a4161d02f38a4b9422ae894fdc7c983608e75ede`  
+**Last checked:** 2026-11-30 (UTC+07:00)
+
+This page is the navigation and truth-source guide for the project documentation. It separates implemented behavior, CI-verified behavior, pending pull requests, live integration evidence, and owner-only actions. A merged source change or successful CI run does not prove that Google OAuth, Drive, runner dispatch, or the interactive desktop application works in a real user environment.
+
+## 1. Document map
+
+| Document | Purpose | Authority |
+|---|---|---|
+| [README](../README.md) | Repository overview, high-level workflow, setup prerequisites and safety boundary | User entry point |
+| [Control Center guide](../CONTROL_CENTER_README.md) | Desktop installation, Google authorization, features and operational steps | User operation guide |
+| [Audit report](../AUDIT_REPORT.md) | Audit history, exact commit/CI evidence, risks and acceptance decisions | Evidence and audit record |
+| This document | Navigation, terminology, lifecycle and status interpretation | Documentation index |
+
+When two documents disagree, prefer the newest dated, exact-commit evidence in AUDIT_REPORT.md for repository/CI status; prefer the implementation and tests at the named commit for technical behavior. Historical release notes must not be presented as current-head validation.
+
+## 2. What the system does
+
+Virtual Cloud Control Center is a Windows desktop control application for a GitHub Actions-based Windows/macOS execution plane with Google Drive artifact storage.
+
+Conceptual flow:
+
+`Control Center → GitHub Actions dispatch → Windows/macOS runner → build output/logs/metadata/checksums → Drive Sync → receipt and history`
+
+Main repository components:
+
+- `control_center.py`: Tkinter desktop application, configuration, GitHub/Drive integrations, monitoring and user workflows.
+- `bridge_worker.py`: artifact/log retrieval, validation, checksum processing, Drive upload and sync receipt handling.
+- `bootstrap-control-plane.ps1`: safe Bootstrap planning and target-repository validation. The documented safe path is plan-only; do not infer that it provisions infrastructure.
+- `.github/workflows/virtual-cloud-runners.yml`: manual runner dispatch.
+- `.github/workflows/virtual-cloud-drive-sync.yml`: post-run synchronization and manual retry.
+- `.github/workflows/build-control-center.yml`: Windows executable build.
+- `run-control-center.bat`: Windows source launcher.
+- `build-control-center.ps1`: local executable build script.
+- `tests/`: Python contract/unit tests and PowerShell static/parse audits.
+
+The repository contains workflow templates. Their presence does not mean a target repository has been provisioned or that a live runner is available.
+
+## 3. Prerequisites and installation
+
+The supported primary user environment is Windows desktop. The repository has CI evidence for building a Windows executable; that is not equivalent to a successful interactive launch on every machine.
+
+Expected tools for source-mode operation include:
+
+- Windows 10/11 desktop session.
+- Git.
+- GitHub CLI (`gh`) authenticated to an account with the required repository access.
+- Python compatible with the dependencies declared in `requirements.txt`.
+- Network access to GitHub and Google authorization/Drive endpoints.
+
+Source launch: run `run-control-center.bat` from the repository directory. Packaged launch: use the generated `VirtualCloudControlCenter.exe` artifact when available. Build instructions are in `build-control-center.ps1` and the build workflow.
+
+Do not assume the launcher, installed dependencies, executable, or GUI has been verified on a particular workstation merely because CI completed. Record the machine, Python version, command, result, and relevant log when performing a desktop smoke test.
+
+## 4. Google Cloud and Drive authorization
+
+The user must own and explicitly approve Google Cloud project selection, Drive API enablement, OAuth consent, and access to the target Drive folder.
+
+Documented authorization sequence:
+
+1. Select the Google Cloud project intended for this installation.
+2. Enable Google Drive API for that project.
+3. Create an OAuth client (Desktop is recommended; Web requires a localhost redirect URI supported by the app).
+4. Import the downloaded OAuth client JSON through the application.
+5. Complete the browser consent flow.
+6. Refresh health status and verify a real Drive API request succeeds.
+7. Use a disposable/non-production Drive folder for end-to-end tests.
+
+Opening the Cloud Console or consent page is not proof that API enablement or authorization succeeded. A Ready state must be backed by a successful API request.
+
+OAuth client JSON and generated user credentials are private. Keep them in the application's private local data directory; do not commit them, paste them into chat, or place them in documentation. Never include token values, private keys, or credential JSON in issue/PR comments or logs.
+
+### Configuration state and pending migration
+
+At the documentation baseline, README.md describes the Google Cloud project as source-pinned to `shift-calendar-engine`. PR #17 proposes optional per-user Google Cloud project and Drive folder overrides while retaining historical defaults. PR #17 is **open and unmerged** at head `b9913e6f89b5376c3f587a24fef59706cfdaa672`; its changes must not be described as part of the merged baseline until merged. Review status recorded in the PR description says code review completed with no findings, but a completed exact-head security-review receipt was not visible. Do not claim security review is complete.
+
+## 5. GitHub Actions secrets and privilege boundaries
+
+The safe Bootstrap workflow is plan-only by default. It must not be described as creating repositories, publishing workflows, pushing commits, or writing secrets.
+
+Drive Actions secrets are configured separately by an authorized repository administrator in GitHub repository Settings → Secrets and variables → Actions. The documented names are:
+
+- `GDRIVE_USER_CREDENTIALS_JSON`
+- `GDRIVE_ARTIFACTS_FOLDER_ID`
+- `GDRIVE_LOGS_FOLDER_ID`
+- `GDRIVE_RUN_METADATA_FOLDER_ID`
+- `GDRIVE_CHECKSUMS_FOLDER_ID`
+- `GDRIVE_RECEIPTS_FOLDER_ID`
+- `GDRIVE_SYNC_PENDING_FOLDER_ID`
+- `GDRIVE_SYNC_COMPLETED_FOLDER_ID`
+- `GDRIVE_SYNC_FAILED_FOLDER_ID`
+
+Optional private cross-repository access uses `MULTI_REPO_TOKEN`. The desktop application's separately named, explicitly confirmed setup action may write the active GitHub CLI token to that one secret. This is distinct from safe Bootstrap and does not configure the Drive secrets. Never display or store the token in local settings.
+
+Use least privilege and a disposable target repository for operational acceptance. Secret creation or replacement is a privileged action and must be separately approved.
+
+## 6. Artifact integrity and resource limits
+
+The documented bridge safety contract includes:
+
+- Maximum 512 MiB per GitHub artifact/job-log response.
+- Maximum 1 GiB total uncompressed content per ZIP.
+- Maximum 10,000 ZIP members.
+- Maximum 4 MiB checksum manifest.
+- Incremental SHA-256 processing.
+- Rejection of duplicate ZIP member names and ambiguous checksum manifests.
+- Safe local temporary filenames derived from validated artifact identifiers/names.
+- Failed or unsafe verification must not produce a successful sync receipt.
+
+These limits are compatibility and safety boundaries. Increasing them requires a reviewed change and regression tests. A sync receipt is evidence of the bridge's recorded result, not independent proof of business acceptance of the artifact.
+
+## 7. Workflow operations
+
+### Dispatch
+
+1. Confirm the target repository, branch, workflow and runner availability.
+2. Confirm the workflow has a real project build hook. A no-op smoke path, where explicitly enabled, must remain clearly labelled as a no-op.
+3. Dispatch only a harmless non-production build for acceptance.
+4. Record workflow run ID, commit SHA, runner OS, job conclusion and artifact names.
+
+### Synchronization
+
+1. Confirm the run and artifact metadata are from the intended repository/run.
+2. Retrieve artifacts and logs within configured size limits.
+3. Validate archive members and checksum manifest.
+4. Upload only to the designated test Drive folder.
+5. Verify receipt state and metadata.
+6. Test retry/recovery separately; do not convert a failed or partial sync into success by documentation wording.
+
+### Recovery
+
+For failures, preserve the original run ID, artifact ID/name, error category and receipt state. Retry only after checking whether the operation is idempotent and whether a prior upload already exists. Do not delete or overwrite user data as a troubleshooting shortcut.
+
+## 8. Security and data handling
+
+- Never commit OAuth JSON, refresh tokens, GitHub tokens, private keys, or user credentials.
+- Do not paste secrets into chat, source, issue comments, workflow inputs, or diagnostic output.
+- Workflow-dispatch values may be sensitive; logs should redact values and audit records should avoid persisting supplied input values.
+- Validate run IDs, folder IDs, pagination URLs/tokens, archive paths and checksum manifests before use.
+- Bound downloads, archive expansion and pagination.
+- Treat API failures and unknown states as Unknown/Failed, not as Idle/Ready.
+- Use atomic replacement for local configuration/credential writes where implemented.
+- Keep Bootstrap plan-only unless an explicitly authorized, separately reviewed apply operation exists.
+- Do not perform live Drive mutations or secret writes during ordinary CI.
+
+## 9. Verification vocabulary
+
+Use these terms consistently:
+
+| Term | Meaning |
+|---|---|
+| Implemented | Code exists in the named commit; not proof of runtime success |
+| Unit/contract tested | Automated tests cover the named behavior |
+| CI verified | The exact commit has a completed successful relevant workflow |
+| Build verified | The executable build completed; not proof the GUI launches |
+| GUI verified | Application opened and required UI actions were exercised in an interactive desktop session |
+| Live integration verified | Authorized real OAuth/Drive/GitHub/runner flow completed against a non-production target |
+| Owner blocked | Requires repository-owner/admin action, credentials, consent, or target resources |
+| Not verified | Evidence is absent, incomplete, stale, or tied to another commit |
+
+Never use “passed” for a missing, skipped, pending, cancelled, or unknown check. Always name the exact commit SHA and workflow run when reporting CI.
+
+## 10. Current work status (2026-11-30)
+
+Repository facts confirmed through GitHub:
+
+- Repository: `phakphum12345/VirtualCloud-ControlCenter`.
+- Default branch: `feature/virtual-cloud-control-center`.
+- Default branch HEAD: `a4161d02f38a4b9422ae894fdc7c983608e75ede`.
+- PR #17: open, unmerged; adds per-user project/folder settings. Exact-head Repository Quality and Bootstrap Safety Audit runs #81/#69 are recorded successful in its PR description. Code review is recorded complete; security review receipt remains unconfirmed.
+- PR #18: open, unmerged; bridge folder-ID validation and pagination hardening. It is stacked on PR #17 and its current metadata/description are inconsistent: metadata reports head `6412b02e490d85aca4c81b42639b32da1c004c35`, while its description refers to an earlier head `2842e367faa9c47e3b61a522446bd26ae86a921b`. It explicitly says no PR #18 CI result is claimed. Reconcile the exact PR head and retarget/retest after PR #17 is resolved.
+- Branch protection is reported disabled for the default branch. Owner/admin action is required to enforce required checks.
+- Live Google OAuth/Drive, runner dispatch, end-to-end artifact/receipt/retry, interactive GUI startup, Bootstrap apply, and production acceptance are not verified.
+
+The audit report remains the detailed chronological evidence log. The statements above are a current snapshot and must be refreshed before a release decision.
+
+## 11. Release acceptance checklist
+
+A production-ready claim requires evidence for every applicable item:
+
+- [ ] Documentation reconciled against the exact release commit.
+- [ ] All required CI checks completed successfully for that exact commit.
+- [ ] Security review completed for the exact commit; all findings resolved or explicitly accepted.
+- [ ] Branch protection and required checks enabled by repository owner.
+- [ ] Application launched in an interactive Windows session.
+- [ ] OAuth authorization completed with owner consent.
+- [ ] Drive read/write tested against a disposable folder.
+- [ ] Windows and macOS dispatch tested where both platforms are in scope.
+- [ ] Artifact download, archive validation and SHA-256 verification tested.
+- [ ] Drive upload, receipt, retry and recovery tested.
+- [ ] Bootstrap behavior tested only against an explicitly authorized disposable target.
+- [ ] No secrets or user data leaked into logs, source, artifacts or documentation.
+- [ ] Final release SHA and post-merge CI evidence recorded.
+
+Until all required checks are evidenced, the release decision remains **NOT ACCEPTED for production live integration**.
+
+## 12. Change control for documentation
+
+Every documentation change should:
+
+1. Name the source commit/PR being documented.
+2. Distinguish merged baseline from open PR proposals.
+3. Include exact CI run IDs and commit SHAs where applicable.
+4. Avoid claiming tests that ran on a different commit.
+5. Preserve historical audit entries; append dated corrections rather than silently rewriting history.
+6. Update README, Control Center guide, audit report and this index together when behavior or status changes.
+7. Be reviewed for secret leakage, stale links, contradictory setup instructions and unchecked acceptance claims.
