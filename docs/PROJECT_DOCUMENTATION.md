@@ -1,9 +1,8 @@
 # Project Documentation — Virtual Cloud Control Center
 
 **Documentation status:** Baseline documentation complete; implementation follow-ups tracked separately  
-**Repository:** `phakphum12345/VirtualCloud-ControlCenter`  
-**Documentation baseline:** `a4161d02f38a4b9422ae894fdc7c983608e75ede`  
-**Last checked:** 2026-11-30 (UTC+07:00)
+**Applies to:** the Virtual Cloud Control Center source package and repositories provisioned from it  
+**Status convention:** repository-specific branch, commit, PR, CI, and deployment facts must be recorded in that repository's own audit record; they are not portable between source and target repositories.
 
 This page is the navigation and truth-source guide for the project documentation. It separates implemented behavior, CI-verified behavior, pending pull requests, live integration evidence, and owner-only actions. A merged source change or successful CI run does not prove that Google OAuth, Drive, runner dispatch, or the interactive desktop application works in a real user environment.
 
@@ -26,7 +25,7 @@ Conceptual flow:
 
 `Control Center → GitHub Actions dispatch → Windows/macOS runner → build output/logs/metadata/checksums → Drive Sync → receipt and history`
 
-Main repository components:
+Main components in the source package (Bootstrap may place these at different paths in a generated target repository):
 
 - `control_center.py`: Tkinter desktop application at the repository root, including configuration, GitHub/Drive integrations, monitoring and user workflows.
 - `bridge_worker.py`: artifact/log retrieval, validation, checksum processing, Drive upload and sync receipt handling at the repository root.
@@ -165,19 +164,20 @@ Use these terms consistently:
 
 Never use “passed” for a missing, skipped, pending, cancelled, or unknown check. Always name the exact commit SHA and workflow run when reporting CI.
 
-## 10. Current work status (2026-11-30)
+## 10. Repository-specific release status
 
-Repository facts confirmed through GitHub:
+This document is copied by Bootstrap and may be used in a different target repository. For that reason, it intentionally does not embed a fixed repository name, default branch, commit SHA, PR number, review receipt, CI run, branch-protection state, or deployment status.
 
-- Repository: `phakphum12345/VirtualCloud-ControlCenter`.
-- Default branch: `feature/virtual-cloud-control-center`.
-- Default branch HEAD: `a4161d02f38a4b9422ae894fdc7c983608e75ede`.
-- PR #17: open, unmerged; adds per-user project/folder settings. Exact-head Repository Quality and Bootstrap Safety Audit runs #81/#69 are recorded successful in its PR description. Code review is recorded complete; security review receipt remains unconfirmed.
-- PR #18: open, unmerged; bridge folder-ID validation and pagination hardening. It is stacked on PR #17 and its current metadata/description are inconsistent: metadata reports head `6412b02e490d85aca4c81b42639b32da1c004c35`, while its description refers to an earlier head `2842e367faa9c47e3b61a522446bd26ae86a921b`. It explicitly says no PR #18 CI result is claimed. Reconcile the exact PR head and retarget/retest after PR #17 is resolved.
-- Branch protection is reported disabled for the default branch. Owner/admin action is required to enforce required checks.
-- Live Google OAuth/Drive, runner dispatch, end-to-end artifact/receipt/retry, interactive GUI startup, Bootstrap apply, and production acceptance are not verified.
+Before accepting or releasing any source or target repository, record the following in that repository's own audit report:
 
-The audit report remains the detailed chronological evidence log. The statements above are a current snapshot and must be refreshed before a release decision.
+- Repository URL, default branch, exact base/head/deployment SHAs, and working-tree state.
+- Open and merged PRs, dependency order, exact-head review receipts, and resolved review threads.
+- All required CI workflows and jobs, with run IDs and conclusions for the exact commit being considered.
+- Branch protection and required-check configuration, including owner/admin actions still needed.
+- Live OAuth/Drive, runner dispatch, artifact transfer, receipt/retry, interactive GUI, Bootstrap apply, and production acceptance evidence.
+- Every unverified, skipped, pending, failed, or owner-blocked item; never infer success from missing evidence.
+
+The audit report is the chronological evidence log for that repository. Refresh it immediately before a release decision; historical snapshots must be labelled with their exact commit and date.
 
 ## 11. Release acceptance checklist
 
