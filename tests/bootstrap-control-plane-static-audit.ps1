@@ -32,6 +32,7 @@ $checks = [ordered]@{
     'Clone origin is exact' = ($source -match 'exact requested GitHub repository')
     'Copied files are hash-verified' = ($source -match 'Post-copy hash verification failed')
     'Canonical project documentation is included in target layout' = ($source -match "'docs/PROJECT_DOCUMENTATION\.md'\s*=\s*'docs/PROJECT_DOCUMENTATION\.md'")
+    'Canonical project guide does not publish source-specific PR/commit snapshot' = ($source -notmatch 'phakphum12345/VirtualCloud-ControlCenter|PR #17|PR #18|a4161d02f38a4b9422ae894fdc7c983608e75ede')
     '.gitignore is read as bytes' = ($source -match 'ReadAllBytes')
     '.gitignore is written as bytes' = ($source -match 'WriteAllBytes')
     'Service-account JSON is ignored' = ($source -match '\*service-account\*\.json')
