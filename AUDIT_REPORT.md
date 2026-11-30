@@ -170,9 +170,9 @@ The Repositories tab accepts arbitrary workflow-dispatch JSON inputs. Those valu
 - No secret-writing action, Google Drive data operation, or live external integration was performed.
 
 
-## Current-head reconciliation — 2026-11-30
+## Historical repository snapshot — 2026-11-30 (before PRs #19, #17 and #18 merged)
 
-This section supersedes the 2026-11-22 repository-wide audit as the latest repository-state snapshot. It records what was observable through the GitHub repository connection on 2026-11-30; it does not claim local-worktree or live-service access.
+This section records the repository state observed before the later PR merges. It is retained as history and is superseded by the latest repository reconciliation at the end of this report. It does not claim local-worktree or live-service access.
 
 ### Repository state
 
@@ -232,9 +232,9 @@ For exact default-branch HEAD `0a3915bbe51fe703c504c2c75734cb464862b7f2`:
 **Release readiness: NOT ACCEPTED for production live integration.** The default-branch HEAD and its Repository Quality run are verified as described above. Source-level features and historical PR tests are not equivalent to a live Google OAuth/Drive/runner E2E. No live external integration, production provisioning, secret write, or Bootstrap `-Apply` was executed for this audit.
 
 
-## Documentation reconciliation — 2026-11-30
+## Historical documentation snapshot — 2026-11-30 (before PRs #19, #17 and #18 merged)
 
-A canonical project guide was added at [docs/PROJECT_DOCUMENTATION.md](docs/PROJECT_DOCUMENTATION.md). README.md and CONTROL_CENTER_README.md now link to it. The guide defines the document hierarchy, architecture, installation prerequisites, OAuth/Drive setup, GitHub Secret boundaries, artifact limits, dispatch/sync/recovery procedures, security rules, verification vocabulary and release acceptance checklist.
+This section records the documentation state before the later PRs were integrated. The canonical guide and target audit template are now merged; the latest exact merge and CI evidence is recorded at the end of this report.
 
 ### Current PR reconciliation
 
@@ -276,5 +276,5 @@ The repository-quality workflow separately builds this source repository through
 
 - Keep target-repository workflow execution as an explicit operational acceptance item.
 - Do not perform Bootstrap apply or remote repository mutation without owner approval and a disposable target.
-- PR #18's folder-ID validation and pagination-bound changes remain pending until its exact head is reconciled, tested and merged.
+- PR #18's folder-ID validation and pagination-bound changes were subsequently merged as `9b7e46cb202bec6a596c8aa4c348ba68d973b589`; see the latest reconciliation at the end of this report.
 - Continue to distinguish source-template static validation, source-repository CI, target-repository workflow execution and live Google Drive integration as separate evidence classes.
