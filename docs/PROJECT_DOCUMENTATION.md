@@ -1,6 +1,6 @@
 # Project Documentation — Virtual Cloud Control Center
 
-**Documentation status:** Reconciliation in progress  
+**Documentation status:** Baseline documentation complete; implementation follow-ups tracked separately  
 **Repository:** `phakphum12345/VirtualCloud-ControlCenter`  
 **Documentation baseline:** `a4161d02f38a4b9422ae894fdc7c983608e75ede`  
 **Last checked:** 2026-11-30 (UTC+07:00)
@@ -28,8 +28,7 @@ Conceptual flow:
 
 Main repository components:
 
-- `control_center.py`: Tkinter desktop application, configuration, GitHub/Drive integrations, monitoring and user workflows.
-- `control_center.py`: Tkinter desktop application at the repository root.
+- `control_center.py`: Tkinter desktop application at the repository root, including configuration, GitHub/Drive integrations, monitoring and user workflows.
 - `bridge_worker.py`: artifact/log retrieval, validation, checksum processing, Drive upload and sync receipt handling at the repository root.
 - `bootstrap-control-plane.ps1`: safe Bootstrap planning and target-repository validation at the repository root. The documented safe path is plan-only; do not infer that it provisions infrastructure.
 - `virtual-cloud-runners.yml`: manual Windows/macOS runner dispatch template at the repository root.
@@ -39,7 +38,7 @@ Main repository components:
 - `build-control-center.ps1`: local executable build script at the repository root.
 - `tests/`: Python contract/unit tests and PowerShell static/parse audits.
 
-The repository contains workflow templates. Their presence does not mean a target repository has been provisioned or that a live runner is available.
+The repository contains source templates at the repository root: `virtual-cloud-runners.yml`, `virtual-cloud-drive-sync.yml`, and `build-control-center.yml`. Bootstrap copies/publishes templates into the target repository's `.github/workflows/` directory; that target path is not the source path in this repository. Their presence does not mean a target repository has been provisioned or that a live runner is available.
 
 ## 3. Prerequisites and installation
 
@@ -141,8 +140,9 @@ For failures, preserve the original run ID, artifact ID/name, error category and
 - Never commit OAuth JSON, refresh tokens, GitHub tokens, private keys, or user credentials.
 - Do not paste secrets into chat, source, issue comments, workflow inputs, or diagnostic output.
 - Workflow-dispatch values may be sensitive; logs should redact values and audit records should avoid persisting supplied input values.
-- Validate run IDs, folder IDs, pagination URLs/tokens, archive paths and checksum manifests before use.
-- Bound downloads, archive expansion and pagination.
+- **Implemented in the documented baseline:** validate run IDs; restrict GitHub next-link URLs to `api.github.com`; validate archive paths and checksum manifests as covered by the bridge tests.
+- **Outstanding / not yet enforced in the documented baseline:** validate Google Drive folder IDs before API use, and impose explicit bounds on Drive/GitHub pagination loops and page counts. PR #18 proposes this hardening but remains open and unmerged; operators must not assume these cases are rejected or bounded today.
+- Keep downloads and archive expansion within the documented size/member limits. Pagination bounds remain a follow-up until implemented and tested.
 - Treat API failures and unknown states as Unknown/Failed, not as Idle/Ready.
 - Use atomic replacement for local configuration/credential writes where implemented.
 - Keep Bootstrap plan-only unless an explicitly authorized, separately reviewed apply operation exists.
