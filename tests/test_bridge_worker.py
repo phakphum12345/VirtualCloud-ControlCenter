@@ -9,6 +9,7 @@ from bridge_worker import (
     download_bytes,
     find_named_files,
     get_all_items,
+    is_github_api_url,
     safe_artifact_file_stem,
     validate_drive_folder_id,
     validate_run_id,
@@ -169,6 +170,17 @@ class GitHubListPaginationTests(unittest.TestCase):
         def get(self, url, timeout):
             self.urls.append(url)
             return self.responses[url]
+
+    def test_github_api_url_requires_exact_https_origin(self):
+        self.assertTrue(is_github_api_url("https://api.github.com/repos/example/repo"))
+        for url in (
+            "http://api.github.com/repos/example/repo",
+            "https://api.github.com.evil.example/repos/example/repo",
+            "https://api.github.com@evil.example/repos/example/repo",
+            "https://evil.example/repos/example/repo",
+        ):
+            with self.subTest(url=url):
+                self.assertFalse(is_github_api_url(url))
 
     def test_get_all_items_follows_next_page(self):
         first = "https://api.github.com/repos/example/repo/actions/runs/1/artifacts?per_page=100"
