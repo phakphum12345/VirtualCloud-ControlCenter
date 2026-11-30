@@ -40,7 +40,7 @@ The workflow YAML files and application files in this source repository are pack
 
 ## Bridge
 
-`bridge_worker.py` is idempotent. It updates same-name files, verifies SHA-256 manifests and writes Drive sync receipts plus pending/completed/failed status records. A failed or unsafe checksum manifest causes the sync to be marked failed rather than reporting a successful receipt.
+`bridge_worker.py` is idempotent. It updates same-name files, verifies SHA-256 manifests and writes Drive sync receipts plus pending/completed/failed status records. A failed or unsafe checksum manifest causes the sync to be marked failed rather than reporting a successful receipt. Drive folder IDs are validated before any Drive API operation. GitHub and Drive pagination is bounded to 100 pages; repeated pagination cursors/URLs and external GitHub pagination URLs fail closed.
 
 ## Required GitHub Secrets
 
