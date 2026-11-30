@@ -116,7 +116,7 @@ Open **Settings → Configure Google Project / Drive Folders** to configure the 
 - Existing installations and older settings files continue to use the historical `shift-calendar-engine` project and built-in Drive folder IDs until an override is saved.
 - Clearing an override returns to the historical default. Changing a folder ID does not move, copy, or delete files in Google Drive.
 - When the selected Google Cloud project changes, an OAuth client from another/unknown project and the existing Drive credential path are detached from settings (their files are preserved). Import the client for the new project and authorize Drive again.
-- Export/Import Settings includes the optional configuration. The GitHub Actions Drive secrets remain separate and must still be managed by an authorized repository administrator.
+- Export/Import Settings includes the optional configuration. The GitHub Actions Drive secrets remain separate and must still be managed by an authorized repository administrator. The runner uses its own GDRIVE_USER_CREDENTIALS_JSON and folder-ID secrets; changing the desktop user's project or folders does not change the Actions identity or destination. If both environments must use the same project, an authorized repository administrator must update and validate the Actions secrets separately.
 
 OAuth client JSON and refreshable user credentials remain in private app data and are not included in settings exports.
 
