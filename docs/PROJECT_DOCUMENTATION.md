@@ -29,13 +29,14 @@ Conceptual flow:
 Main repository components:
 
 - `control_center.py`: Tkinter desktop application, configuration, GitHub/Drive integrations, monitoring and user workflows.
-- `bridge_worker.py`: artifact/log retrieval, validation, checksum processing, Drive upload and sync receipt handling.
-- `bootstrap-control-plane.ps1`: safe Bootstrap planning and target-repository validation. The documented safe path is plan-only; do not infer that it provisions infrastructure.
-- `.github/workflows/virtual-cloud-runners.yml`: manual runner dispatch.
-- `.github/workflows/virtual-cloud-drive-sync.yml`: post-run synchronization and manual retry.
-- `.github/workflows/build-control-center.yml`: Windows executable build.
-- `run-control-center.bat`: Windows source launcher.
-- `build-control-center.ps1`: local executable build script.
+- `control_center.py`: Tkinter desktop application at the repository root.
+- `bridge_worker.py`: artifact/log retrieval, validation, checksum processing, Drive upload and sync receipt handling at the repository root.
+- `bootstrap-control-plane.ps1`: safe Bootstrap planning and target-repository validation at the repository root. The documented safe path is plan-only; do not infer that it provisions infrastructure.
+- `virtual-cloud-runners.yml`: manual Windows/macOS runner dispatch template at the repository root.
+- `virtual-cloud-drive-sync.yml`: post-run synchronization and manual retry template at the repository root.
+- `build-control-center.yml`: manual Windows executable workflow template at the repository root; see the known path mismatch below.
+- `run-control-center.bat`: Windows source launcher at the repository root.
+- `build-control-center.ps1`: local executable build script at the repository root.
 - `tests/`: Python contract/unit tests and PowerShell static/parse audits.
 
 The repository contains workflow templates. Their presence does not mean a target repository has been provisioned or that a live runner is available.
@@ -52,7 +53,7 @@ Expected tools for source-mode operation include:
 - Python compatible with the dependencies declared in `requirements.txt`.
 - Network access to GitHub and Google authorization/Drive endpoints.
 
-Source launch: run `run-control-center.bat` from the repository directory. Packaged launch: use the generated `VirtualCloudControlCenter.exe` artifact when available. Build instructions are in `build-control-center.ps1` and the build workflow.
+Source launch: run `run-control-center.bat` from the repository directory. Packaged launch: use the generated `VirtualCloudControlCenter.exe` artifact when available. Build instructions are in `build-control-center.ps1`. The repository-quality workflow invokes this script and its exact-head CI run is the authoritative automated EXE-build evidence for that workflow run. The standalone `build-control-center.yml` currently references `tools/virtual-cloud/...` and `app/control_center.py`, paths not present in the repository tree at the documented baseline; treat that manual workflow as stale/unverified until its paths are reconciled and it runs successfully.
 
 Do not assume the launcher, installed dependencies, executable, or GUI has been verified on a particular workstation merely because CI completed. Record the machine, Python version, command, result, and relevant log when performing a desktop smoke test.
 
@@ -198,7 +199,23 @@ A production-ready claim requires evidence for every applicable item:
 
 Until all required checks are evidenced, the release decision remains **NOT ACCEPTED for production live integration**.
 
-## 12. Change control for documentation
+## 12. Official external references
+
+Use these primary sources when maintaining setup and security instructions. Repository behavior remains governed by the actual source code and tests, not by a generic quickstart.
+
+- [Google Drive API — Python quickstart](https://developers.google.com/workspace/drive/api/quickstart/python): enabling the API, creating a Desktop OAuth client, installing the Python client libraries, and running an initial API request. Google notes that its quickstart authentication is simplified for testing; production deployments must choose credentials and authorization appropriate to the application.
+- [Google Drive API — choose authorization scopes](https://developers.google.com/workspace/drive/api/guides/api-specific-auth): scope categories and permission implications. Request the narrowest scope compatible with the actual product behavior; do not copy broad scopes from examples without checking the code's operations.
+- [OAuth 2.0 for installed applications (Google API Python client)](https://github.com/googleapis/google-api-python-client/blob/main/docs/oauth-installed.md): installed desktop apps use the system browser and cannot keep a client secret confidential. Do not describe an embedded desktop client secret as a secure secret.
+- [GitHub Actions secure use reference](https://docs.github.com/en/actions/reference/security/secure-use): least privilege, token permissions, and limitations of automatic secret redaction.
+- [GitHub Actions workflow policies](https://docs.github.com/en/actions/concepts/about-actions-policies): governance of workflow execution, including manual dispatch protections.
+- [Python Tkinter documentation](https://docs.python.org/3/library/tkinter.html): Tkinter availability and a basic `python -m tkinter` GUI smoke test.
+- [PyInstaller usage documentation](https://www.pyinstaller.org/en/stable/usage.html): build output and platform-specific packaging. Build each OS executable on that OS; a Windows build is not a macOS build.
+
+### Repository-specific path and workflow reconciliation
+
+At the documented baseline, the repository tree places application files and the three Virtual Cloud workflow templates at the repository root. However, `build-control-center.yml` refers to `tools/virtual-cloud/requirements.txt`, `tools/virtual-cloud/...` scripts, and `app/control_center.py`, which are absent from that tree. This is a concrete workflow/path mismatch, not a documentation assumption. The repository-quality workflow instead calls the root-level `build-control-center.ps1`. The standalone manual build workflow must be repaired and tested separately before it is advertised as a supported build path.
+
+## 13. Change control for documentation
 
 Every documentation change should:
 
