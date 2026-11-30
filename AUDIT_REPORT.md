@@ -230,3 +230,18 @@ For exact default-branch HEAD `0a3915bbe51fe703c504c2c75734cb464862b7f2`:
 ### Acceptance decision
 
 **Release readiness: NOT ACCEPTED for production live integration.** The default-branch HEAD and its Repository Quality run are verified as described above. Source-level features and historical PR tests are not equivalent to a live Google OAuth/Drive/runner E2E. No live external integration, production provisioning, secret write, or Bootstrap `-Apply` was executed for this audit.
+
+
+## Documentation reconciliation — 2026-11-30
+
+A canonical project guide was added at [docs/PROJECT_DOCUMENTATION.md](docs/PROJECT_DOCUMENTATION.md). README.md and CONTROL_CENTER_README.md now link to it. The guide defines the document hierarchy, architecture, installation prerequisites, OAuth/Drive setup, GitHub Secret boundaries, artifact limits, dispatch/sync/recovery procedures, security rules, verification vocabulary and release acceptance checklist.
+
+### Current PR reconciliation
+
+- PR #17 remains open and unmerged. Its description records exact-head Repository Quality run #81 and Bootstrap Safety Audit run #69 as successful, and Code Review as complete with no findings. A completed exact-head Security Review receipt was not visible; it remains a merge gate.
+- PR #18 remains open and unmerged, stacked on PR #17. The PR metadata head is `6412b02e490d85aca4c81b42639b32da1c004c35`, while its description still cites `2842e367faa9c47e3b61a522446bd26ae86a921b`. Its description states that no PR #18 CI result is claimed. Reconcile the branch/description and retarget/retest after PR #17 is resolved.
+- Do not treat proposed PR #17 per-user configuration or PR #18 bridge hardening as merged default-branch behavior.
+- Default branch remains `feature/virtual-cloud-control-center` at `a4161d02f38a4b9422ae894fdc7c983608e75ede` in this snapshot. Branch protection is reported disabled.
+- Live Google OAuth/Drive, Windows/macOS runner E2E, interactive GUI startup, Bootstrap apply and production acceptance remain unverified.
+
+This entry is a documentation-state snapshot, not a new runtime test result. The exact current branch and commit must be rechecked before merging this documentation PR or making a release decision.
